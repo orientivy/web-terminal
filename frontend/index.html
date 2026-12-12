@@ -1,0 +1,924 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Web Terminal</title>
+  <link rel="stylesheet" href="/static/vendor/xterm.css" />
+  <style>
+    /* 1. 加载本地静态字体（零外网 CDN 依赖） */
+    @font-face {
+      font-family: "JetBrains Mono Local";
+      src: url("/static/fonts/JetBrainsMono-Regular.ttf") format("truetype");
+      font-weight: 400;
+      font-style: normal;
+      font-display: swap;
+    }
+
+    @font-face {
+      font-family: "JetBrains Mono Local";
+      src: url("/static/fonts/JetBrainsMono-Bold.ttf") format("truetype");
+      font-weight: 700;
+      font-style: normal;
+      font-display: swap;
+    }
+
+    :root {
+      /* PyCharm New UI (Islands Dark) 护眼暖深灰配色 */
+      --bg: #1e1f22;           /* 终端与主编辑器深炭灰背景（不发蓝、久看不累） */
+      --panel: #2b2d30;        /* 工具栏、弹窗与终端顶栏质感灰 */
+      --panel-dark: #232528;   /* 左侧边栏与行号区背景 */
+      --border: #393b40;       /* 极细腻分割线边框 */
+      --accent: #3574f0;       /* PyCharm 经典品牌选中蓝 */
+      --accent-soft: #548af7;  /* 柔和焦点高亮蓝 */
+      --text: #bcbec4;         /* 柔和珍珠灰主文字（告别纯白刺眼） */
+      --muted: #7a7e85;        /* 次要提示文字灰 */
+      --danger: #f75464;       /* 柔和珊瑚红 */
+      --font-ui: "JetBrains Mono Local", "Cascadia Code", "Microsoft YaHei UI", sans-serif;
+      --font-mono: "JetBrains Mono Local", "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+    }
+
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-ui);
+      font-size: 14px;
+      overflow: hidden;
+    }
+
+    button, input, select, textarea {
+      font-family: inherit;
+      font-size: 14px;
+      color: inherit;
+    }
+
+    /* 2. 顶部导航栏 */
+    .topbar {
+      height: 46px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      padding: 0 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+
+    .topbar-left, .topbar-center, .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: 6px;
+      padding: 4px 8px;
+      cursor: pointer;
+    }
+
+    .brand:hover {
+      background: var(--bg);
+      border-color: var(--border);
+    }
+
+    .brand-logo {
+      width: 24px;
+      height: 24px;
+      border-radius: 5px;
+      background: var(--bg);
+      border: 1px solid var(--accent);
+      color: var(--accent);
+      font-family: var(--font-mono);
+      font-weight: 700;
+      font-size: 12px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+
+    .brand-logo img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .brand-title {
+      font-weight: 700;
+      font-size: 15px;
+      color: #f8fafc;
+    }
+
+    .btn {
+      background: #283548;
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 6px;
+      padding: 6px 12px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+
+    .btn:hover {
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+
+    .btn.small {
+      padding: 4px 10px;
+      font-size: 13px;
+    }
+
+    .btn.active {
+      background: rgba(56, 189, 248, 0.16);
+      border-color: var(--accent);
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .btn.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #0f172a;
+      font-weight: 700;
+    }
+
+    .btn.primary:hover {
+      filter: brightness(1.08);
+    }
+
+    .btn.danger {
+      border-color: rgba(251, 113, 133, 0.5);
+      color: var(--danger);
+    }
+
+    .btn.danger:hover {
+      background: rgba(251, 113, 133, 0.15);
+    }
+
+    /* 3. 主体区域：左侧 Xshell 侧边栏 + 拖拽手柄 + 右侧多屏终端 */
+    .main-container {
+      flex: 1;
+      display: flex;
+      min-height: 0;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .xshell-sidebar {
+      width: 260px;
+      min-width: 180px;
+      max-width: 480px;
+      background: var(--panel-dark);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      flex-shrink: 0;
+      user-select: none;
+    }
+
+    .xshell-sidebar.collapsed {
+      width: 0 !important;
+      min-width: 0 !important;
+      border-right: none;
+      overflow: hidden;
+    }
+
+    .sidebar-resizer {
+      width: 5px;
+      background: transparent;
+      cursor: col-resize;
+      flex-shrink: 0;
+      transition: background 0.15s;
+      z-index: 20;
+    }
+
+    .sidebar-resizer:hover,
+    .sidebar-resizer.dragging {
+      background: var(--accent);
+    }
+
+    .xshell-sidebar.collapsed + .sidebar-resizer {
+      display: none;
+    }
+
+    .sidebar-header {
+      padding: 10px 10px 8px;
+      border-bottom: 1px solid #283548;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .sidebar-title-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--muted);
+    }
+
+    .sidebar-actions {
+      display: flex;
+      gap: 4px;
+    }
+
+    .icon-btn {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 4px;
+      padding: 3px 7px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+
+    .icon-btn:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    .sidebar-search {
+      width: 100%;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 6px 8px;
+      font-size: 13px;
+      outline: none;
+    }
+
+    .sidebar-search:focus {
+      border-color: var(--accent);
+    }
+
+    .sidebar-tree {
+      flex: 1;
+      overflow-y: auto;
+      padding: 6px 4px;
+    }
+
+    .tree-group {
+      margin-bottom: 3px;
+    }
+
+    .tree-group-header {
+      display: flex;
+      align-items: center;
+      padding: 6px 8px;
+      border-radius: 5px;
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 600;
+      gap: 6px;
+    }
+
+    .tree-group-header:hover {
+      background: var(--panel);
+    }
+
+    .tree-arrow {
+      display: inline-block;
+      width: 12px;
+      font-size: 10px;
+      color: var(--muted);
+      transition: transform 0.15s;
+      text-align: center;
+    }
+
+    .tree-group.expanded .tree-arrow {
+      transform: rotate(90deg);
+    }
+
+    .tree-group-name {
+      flex: 1;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .tree-group-count {
+      font-size: 11px;
+      color: var(--muted);
+      background: var(--bg);
+      padding: 1px 6px;
+      border-radius: 10px;
+    }
+
+    .tree-children {
+      display: none;
+      padding-left: 14px;
+      margin-top: 2px;
+    }
+
+    .tree-group.expanded .tree-children {
+      display: block;
+    }
+
+    .tree-cmd {
+      display: flex;
+      align-items: center;
+      padding: 6px 8px 6px 10px;
+      border-radius: 5px;
+      cursor: pointer;
+      color: #cbd5e1;
+      font-size: 13px;
+      border-left: 2px solid transparent;
+    }
+
+    .tree-cmd:hover {
+      background: var(--panel);
+      border-left-color: var(--accent);
+      color: #ffffff;
+    }
+
+    .tree-cmd-info {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .tree-cmd-name {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-weight: 500;
+    }
+
+    .tree-cmd-preview {
+      font-size: 11px;
+      color: #64748b;
+      font-family: var(--font-mono);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      margin-top: 2px;
+    }
+
+    /* 4. 右键上下文菜单 */
+    .context-menu {
+      position: fixed;
+      background: var(--panel);
+      border: 1px solid #475569;
+      border-radius: 6px;
+      padding: 4px;
+      min-width: 165px;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.65);
+      z-index: 9999;
+      display: none;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .context-menu.open {
+      display: flex;
+    }
+
+    .context-menu-item {
+      background: transparent;
+      border: none;
+      color: var(--text);
+      text-align: left;
+      padding: 7px 10px;
+      font-size: 13px;
+      border-radius: 4px;
+      cursor: pointer;
+    }
+
+    .context-menu-item:hover {
+      background: var(--accent);
+      color: #0f172a;
+      font-weight: 600;
+    }
+
+    .context-menu-item.danger:hover {
+      background: var(--danger);
+      color: #0f172a;
+    }
+
+    .context-menu-divider {
+      height: 1px;
+      background: var(--border);
+      margin: 3px 0;
+    }
+
+    /* 5. 多屏工作区与宽滚动条下拉 */
+    .workspace {
+      flex: 1;
+      min-width: 0;
+      min-height: 0;
+      display: grid;
+      gap: 4px;
+      padding: 4px;
+      background: #090d16;
+    }
+
+    .workspace.layout-single {
+      grid-template-columns: 1fr;
+      grid-template-rows: 1fr;
+    }
+
+    .workspace.layout-split-h {
+      grid-template-columns: 1fr 1fr;
+      grid-template-rows: 1fr;
+    }
+
+    .workspace.layout-split-v {
+      grid-template-columns: 1fr;
+      grid-template-rows: 1fr 1fr;
+    }
+
+    .workspace.layout-grid {
+      grid-template-columns: 1fr 1fr;
+      grid-template-rows: 1fr 1fr;
+    }
+
+    .workspace.focused {
+      grid-template-columns: 1fr !important;
+      grid-template-rows: 1fr !important;
+    }
+
+    .pane {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      overflow: hidden;
+    }
+
+    .pane[hidden] {
+      display: none !important;
+    }
+
+    .pane.active {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.35);
+    }
+
+    .pane-header {
+      height: 28px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      padding: 0 8px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+      font-size: 12px;
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #475569;
+    }
+
+    .pane.active .dot {
+      background: var(--accent);
+      box-shadow: 0 0 6px var(--accent);
+    }
+
+    .pane-title {
+      font-weight: 600;
+      color: var(--muted);
+    }
+
+    .pane.active .pane-title {
+      color: #f8fafc;
+    }
+
+    .focus-badge {
+      display: none;
+      background: rgba(56, 189, 248, 0.2);
+      color: var(--accent);
+      border: 1px solid var(--accent);
+      border-radius: 4px;
+      padding: 1px 6px;
+      font-size: 11px;
+    }
+
+    .pane.focused .focus-badge {
+      display: inline-block;
+    }
+
+    .pane-actions {
+      margin-left: auto;
+    }
+
+    .terminal-wrap {
+      position: relative;
+      flex: 1;
+      min-width: 0;
+      min-height: 0;
+      padding: 6px 8px 10px 8px; /* 底部留出 10px 安全边距，防止最后一行文字贴边被切 */
+      overflow: hidden;
+    }
+    .terminal {
+      width: 100%;
+      height: 100%;
+	  overflow: hidden;
+    }
+
+    .ghost {
+      position: absolute;
+      color: #64748b;
+      pointer-events: none;
+      white-space: pre;
+      overflow: hidden;
+      z-index: 5;
+    }
+
+    /* 加宽美化的滑动下拉滚动条 */
+    .xterm-viewport,
+    .sidebar-tree {
+      overflow-y: auto !important;
+      scrollbar-width: thin;
+      scrollbar-color: #475569 #0f172a;
+    }
+
+    .xterm-viewport::-webkit-scrollbar,
+    .sidebar-tree::-webkit-scrollbar {
+      width: 10px;
+    }
+
+    .xterm-viewport::-webkit-scrollbar-track,
+    .sidebar-tree::-webkit-scrollbar-track {
+      background: #0f172a;
+    }
+
+    .xterm-viewport::-webkit-scrollbar-thumb,
+    .sidebar-tree::-webkit-scrollbar-thumb {
+      background: #475569;
+      border-radius: 5px;
+      border: 2px solid #0f172a;
+    }
+
+    .xterm-viewport::-webkit-scrollbar-thumb:hover,
+    .sidebar-tree::-webkit-scrollbar-thumb:hover {
+      background: var(--accent);
+    }
+
+    /* 6. 底部状态栏与弹窗 */
+    .status-footer {
+      height: 26px;
+      background: var(--panel);
+      border-top: 1px solid var(--border);
+      padding: 0 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--muted);
+      flex-shrink: 0;
+    }
+
+    dialog {
+      background: var(--panel);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0;
+      width: min(780px, 92vw);
+      box-shadow: 0 20px 45px rgba(0, 0, 0, 0.7);
+    }
+
+    dialog::backdrop {
+      background: rgba(2, 6, 23, 0.75);
+    }
+
+    .dialog-header {
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .dialog-header h2 {
+      margin: 0;
+      font-size: 16px;
+    }
+
+    .dialog-body {
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .dialog-footer {
+      padding: 12px 16px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .field input[type="text"],
+    .field input[type="url"],
+    .field select,
+    .field textarea {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 8px 10px;
+      outline: none;
+    }
+
+    .field input:focus,
+    .field select:focus,
+    .field textarea:focus {
+      border-color: var(--accent);
+    }
+
+    .hint {
+      margin: 0;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .editor-box {
+      display: flex;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      height: 220px;
+      overflow: hidden;
+    }
+
+    #lineNumbers {
+      margin: 0;
+      padding: 10px 8px;
+      background: #131c31;
+      color: #64748b;
+      font-family: var(--font-mono);
+      font-size: 15px;
+      line-height: 1.6;
+      text-align: right;
+      user-select: none;
+      overflow: hidden;
+      min-width: 38px;
+    }
+
+    #editorText, #commandContent {
+      font-family: var(--font-mono);
+      font-size: 15px;
+      line-height: 1.6;
+    }
+
+    #editorText {
+      flex: 1;
+      border: none;
+      background: transparent;
+      padding: 10px;
+      resize: none;
+      outline: none;
+      white-space: pre;
+      overflow: auto;
+    }
+
+    .history-list {
+      max-height: 280px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .history-result {
+      text-align: left;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 8px 10px;
+      font-family: var(--font-mono);
+      font-size: 13px;
+      cursor: pointer;
+    }
+
+    .history-result:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+  </style>
+</head>
+<body>
+  <!-- 顶部导航栏 -->
+  <header class="topbar">
+    <div class="topbar-left">
+      <button id="toggleSidebarBtn" class="btn small active" title="显示/隐藏快捷命令侧边栏">📌 快捷命令</button>
+      <button id="brandButton" class="brand" title="点击修改 Logo 与标题">
+        <span id="brandLogo" class="brand-logo">&gt;_</span>
+        <span id="brandTitle" class="brand-title">Web Terminal</span>
+      </button>
+    </div>
+
+    <div class="topbar-center">
+      <button class="btn small layout-btn active" data-layout="single">单屏 1x1</button>
+      <button class="btn small layout-btn" data-layout="split-h">左右 1x2</button>
+      <button class="btn small layout-btn" data-layout="split-v">上下 2x1</button>
+      <button class="btn small layout-btn" data-layout="grid">四屏 2x2</button>
+    </div>
+
+    <div class="topbar-right">
+      <button id="editorButton" class="btn small" title="Ctrl+Shift+E">📝 多行编辑</button>
+      <button id="predictionButton" class="btn small active">历史预测：开</button>
+      <button id="helpButton" class="btn small" title="常用 CMD 命令速查与微软官方文档">📖 Help</button>
+	  <button id="settingsButton" class="btn small">⚙️ 设置</button>
+    </div>
+  </header>
+
+  <!-- 中间主工作区：左侧 Xshell 侧边栏 + 拖拽条 + 右侧多屏终端 -->
+  <div class="main-container">
+    <aside id="xshellSidebar" class="xshell-sidebar">
+      <div class="sidebar-header">
+        <div class="sidebar-title-row">
+          <span>快捷命令集</span>
+          <div class="sidebar-actions">
+            <button id="sidebarAddGroupBtn" class="icon-btn" title="新建分组">📁+</button>
+            <button id="sidebarAddCmdBtn" class="icon-btn" title="新建快捷命令">⚡+</button>
+            <button id="sidebarCollapseAllBtn" class="icon-btn" title="全部展开/折叠">↕️</button>
+          </div>
+        </div>
+        <input
+          id="sidebarSearchInput"
+          class="sidebar-search"
+          type="text"
+          placeholder="🔍 搜索命令名称或指令..."
+        />
+      </div>
+
+      <div id="sidebarTree" class="sidebar-tree"></div>
+    </aside>
+
+    <div id="sidebarResizer" class="sidebar-resizer" title="拖拽调节侧边栏宽度"></div>
+
+    <main id="workspace" class="workspace layout-single"></main>
+  </div>
+
+  <!-- 底部状态栏 -->
+  <footer class="status-footer">
+    <span id="statusText">正在启动终端…</span>
+    <span>Ctrl+Shift+E：编辑器 | Ctrl+Shift+Z：全屏聚焦 | 右键侧边栏条目管理</span>
+  </footer>
+
+  <!-- 右键上下文菜单 -->
+  <div id="contextMenu" class="context-menu"></div>
+
+  <!-- 品牌设置弹窗 -->
+  <dialog id="settingsDialog">
+    <div class="dialog-header">
+      <h2>品牌设置</h2>
+      <button class="btn small" data-close="settingsDialog">关闭</button>
+    </div>
+    <div class="dialog-body">
+      <label class="field">
+        <span>应用标题</span>
+        <input id="settingsTitle" type="text" maxlength="60" />
+      </label>
+      <label class="field">
+        <span>Logo URL</span>
+        <input id="settingsLogoUrl" type="url" placeholder="https://example.com" />
+      </label>
+      <label class="field">
+        <span>或者上传本地图片（PNG / JPG / SVG，最大 1 MB）</span>
+        <input id="settingsLogoFile" type="file" accept="image/png,image/jpeg,image/svg+xml" />
+      </label>
+      <p class="hint">上传图片会覆盖 URL；清空 URL 且不上传图片可恢复默认图标。</p>
+    </div>
+    <div class="dialog-footer">
+      <button class="btn" data-close="settingsDialog">取消</button>
+      <button id="saveSettingsButton" class="btn primary">保存</button>
+    </div>
+  </dialog>
+
+  <!-- 多行命令编辑器弹窗 -->
+  <dialog id="editorDialog" style="width: min(680px, 94vw);">
+    <div class="dialog-header">
+      <h2>多行命令编辑器</h2>
+      <button class="btn small" data-close="editorDialog">关闭</button>
+    </div>
+    <div class="dialog-body">
+      <p class="hint">目标是当前激活终端；多行脚本将按顺序发送到终端。</p>
+      <div class="editor-box">
+        <pre id="lineNumbers">1</pre>
+        <textarea id="editorText" spellcheck="false" placeholder="在此输入或粘贴多行命令..."></textarea>
+      </div>
+      <label class="field">
+        <span>保存快捷命令时使用的分组</span>
+        <select id="editorGroup"></select>
+      </label>
+    </div>
+    <div class="dialog-footer">
+      <button id="saveEditorCommandButton" class="btn">保存为快捷命令</button>
+      <button id="sendEditorButton" class="btn primary">发送并执行</button>
+    </div>
+  </dialog>
+
+  <!-- 新建/编辑快捷命令弹窗 -->
+  <dialog id="commandDialog">
+    <div class="dialog-header">
+      <h2 id="commandDialogTitle">快捷命令</h2>
+      <button class="btn small" data-close="commandDialog">关闭</button>
+    </div>
+    <div class="dialog-body">
+      <label class="field">
+        <span>所属分组</span>
+        <select id="commandGroup"></select>
+      </label>
+      <label class="field">
+        <span>名称</span>
+        <input id="commandName" type="text" maxlength="60" placeholder="例如：查看系统端口" />
+      </label>
+      <label class="field">
+        <span>命令内容</span>
+        <textarea id="commandContent" rows="5" spellcheck="false" placeholder="输入单行或多行指令"></textarea>
+      </label>
+      <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
+        <input id="commandAutoEnter" type="checkbox" checked />
+        <span>点击后自动回车执行</span>
+      </label>
+    </div>
+    <div class="dialog-footer">
+      <button class="btn" data-close="commandDialog">取消</button>
+
+      <button id="saveCommandButton" class="btn primary">保存</button>
+    </div>
+  </dialog>
+
+  <!-- 历史命令搜索弹窗 (Ctrl+R) -->
+  <dialog id="historyDialog">
+    <div class="dialog-header">
+      <h2>搜索历史命令</h2>
+      <button class="btn small" data-close="historyDialog">关闭</button>
+    </div>
+    <div class="dialog-body">
+      <div class="field">
+        <input id="historyQuery" type="text" placeholder="输入关键字模糊过滤历史命令..." />
+      </div>
+      <div id="historyResults" class="history-list"></div>
+    </div>
+  </dialog>
+    <!-- CMD 常用命令速查与微软官方文档弹窗 -->
+  <dialog id="helpDialog" style="width: min(760px, 94vw);">
+    <div class="dialog-header">
+      <h2>📖 Windows CMD 常用命令速查手册</h2>
+      <button class="btn small" data-close="helpDialog">关闭</button>
+    </div>
+    <div class="dialog-body" style="max-height: 75vh; overflow-y: auto;">
+      <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+        <input
+          id="helpSearchInput"
+          type="text"
+          placeholder="🔍 输入命令或功能搜索（如：端口、进程、ip、目录、ping）..."
+          style="flex: 1; min-width: 220px; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 7px 10px;"
+        />
+        <a
+          href="https://microsoft.com"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="btn small primary"
+          style="text-decoration: none; display: inline-flex; align-items: center; gap: 4px;"
+        >
+          🌐 微软官方 CMD 文档 ↗
+        </a>
+      </div>
+
+      <p class="hint">点击示例右侧的“填入终端”可将命令直接填充到当前激活分屏（不自动执行，方便修改参数）。</p>
+
+      <div id="helpCommandList" style="display: flex; flex-direction: column; gap: 10px;"></div>
+    </div>
+  </dialog>
+
+
+  <script src="/static/vendor/xterm.js"></script>
+  <script src="/static/vendor/xterm-addon-fit.js"></script>
+  <script src="/static/vendor/xterm-addon-web-links.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>

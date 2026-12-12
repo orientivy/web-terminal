@@ -1,0 +1,1731 @@
+"use strict";
+
+const $ = (selector) => document.querySelector(selector);
+
+const workspace = $("#workspace");
+const statusText = $("#statusText");
+
+const state = {
+  layout: "single",
+  active: 0,
+  focused: null,
+  panes: [],
+  groups: [],
+  settings: {
+    title: "Web Terminal",
+    logo: "",
+  },
+  editingCommandId: null,
+  history: loadHistory(),
+};
+
+// 1. PyCharm Darcula 级全语法高亮引擎
+// ----------------------------
+
+// ----------------------------
+// 1. PyCharm Darcula 级全语法高亮引擎（单遍正则，无占位符乱码）
+// ----------------------------
+
+const RESET_STYLE = "\x1b[22;24;39m";
+
+// 按优先级合并为单遍匹配规则：先匹配到的 Token 不会再被后续规则二次替换，彻底杜绝占位符乱码
+const MASTER_HIGHLIGHT_REGEX = new RegExp(
+  [
+    // 1. URL 链接
+    "(?<url>https?:\\/\\/[^\\s\"'<>\\x00-\\x1f]+)",
+    // 2. IPv4 地址与端口
+    "(?<ip>\\b(?:\\d{1,3}\\.){3}\\d{1,3}(?::\\d{1,5})?\\b)",
+    // 3. Windows / Unix 文件路径与常见代码/配置文件名
+    "(?<path>(?:[a-zA-Z]:\\\\|\\.{1,2}\\\\)[^\\s\"'<>|:*?\\x00-\\x1f]+|\\b[\\w.-]+\\.(?:py|js|html|css|json|sql|db|txt|log|md|sh|bat|ps1|exe|yml|yaml|toml|ini)\\b)",
+    // 4. 双引号 / 单引号字符串
+    "(?<str>\"[^\"\\r\\n\\x00-\\x1f]*\"|'[^'\\r\\n\\x00-\\x1f]*')",
+    // 5. 错误 / 异常 / 失败 / 4xx-5xx 状态码
+    "(?<err>\\b(?:ERROR|FATAL|CRITICAL|EXCEPTION|FAILED|FAILURE|DENIED|REFUSED|TIMEOUT|UNREACHABLE|Traceback|Error|False|None|null|404|500|502|503)\\b)",
+    // 6. 警告 / 提示 / 3xx 状态码
+    "(?<warn>\\b(?:WARN|WARNING|DEPRECATED|CAUTION|RETRY|SKIPPED|INVALID|Warning|301|302|304)\\b)",
+    // 7. 成功 / 正常 / 2xx 状态码
+    "(?<ok>\\b(?:SUCCESS|SUCCEEDED|OK|PASSED|CONNECTED|ACTIVE|RUNNING|READY|DONE|True|200|201)\\b)",
+    // 8. 常用 CLI 工具、系统命令与日志级别
+    "(?<kw>\\b(?:python|pythonw|pip|git|npm|npx|node|uvicorn|fastapi|docker|kubectl|cd|dir|ls|mkdir|rmdir|del|copy|xcopy|move|type|echo|cls|ping|ipconfig|netstat|tracert|nslookup|curl|tasklist|taskkill|systeminfo|where|findstr|set|help|INFO|DEBUG|NOTICE|STARTING|LISTENING|GET|POST|PUT|DELETE)\\b)",
+    // 9. 命令行参数标志（如 --version, -ano）
+    "(?<flag>(?<=\\s|^)--?[a-zA-Z0-9_-]+)",
+    // 10. 数字、版本号与单位
+    "(?<num>\\b\\d+(?:\\.\\d+)*(?:ms|s|KB|MB|GB|B|%)?\\b)",
+  ].join("|"),
+  "g"
+);
+
+const utf8Decoder = new TextDecoder("utf-8", { fatal: false });
+const ANSI_SPLIT_REGEX = /(\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\))/g;
+
+function highlightPlainSegment(text) {
+  if (!text) return text;
+
+  return text.replace(MASTER_HIGHLIGHT_REGEX, (match, ...args) => {
+    const groups = args[args.length - 1];
+    if (!groups) return match;
+
+    if (groups.url || groups.ip) return `\x1b[4;34m${match}\x1b[24;39m`;
+    if (groups.path) return `\x1b[36m${match}${RESET_STYLE}`;
+    if (groups.str) return `\x1b[32m${match}${RESET_STYLE}`;
+    if (groups.err) return `\x1b[1;31m${match}${RESET_STYLE}`;
+    if (groups.warn) return `\x1b[1;33m${match}${RESET_STYLE}`;
+    if (groups.ok) return `\x1b[1;32m${match}${RESET_STYLE}`;
+    if (groups.kw) return `\x1b[35m${match}${RESET_STYLE}`;
+    if (groups.flag) return `\x1b[94m${match}${RESET_STYLE}`;
+    if (groups.num) return `\x1b[96m${match}${RESET_STYLE}`;
+    return match;
+  });
+}
+
+function highlightTerminalOutput(rawText) {
+  if (!rawText) return rawText;
+
+  // 如果包含清屏或全屏程序控制序列（如 \x1b[2J, \x1b[?1049h），跳过高亮直接原样输出
+  if (/\x1b\[\?1049[hl]|\x1b\[2J/.test(rawText)) {
+    return rawText;
+  }
+
+  const parts = rawText.split(ANSI_SPLIT_REGEX);
+  for (let i = 0; i < parts.length; i += 2) {
+    parts[i] = highlightPlainSegment(parts[i]);
+  }
+  return parts.join("");
+}
+
+
+
+// ----------------------------
+// 2. 历史记录持久化
+// ----------------------------
+
+function loadHistory() {
+  try {
+    const data = JSON.parse(localStorage.getItem("web-terminal-history") || "[]");
+    return Array.isArray(data)
+      ? data.filter((item) => typeof item === "string").slice(0, 300)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveHistory(command) {
+  const value = command.trim();
+  if (!value || value.length > 5000) {
+    return;
+  }
+
+  state.history = [
+    value,
+    ...state.history.filter((item) => item !== value),
+  ].slice(0, 300);
+
+  try {
+    localStorage.setItem("web-terminal-history", JSON.stringify(state.history));
+  } catch {
+    setStatus("无法保存历史命令：浏览器存储不可用或已满");
+  }
+}
+
+function setStatus(message) {
+  if (statusText) {
+    statusText.textContent = message;
+  }
+}
+
+async function api(path, options = {}) {
+  const request = {
+    method: options.method || "GET",
+    headers: {},
+  };
+
+  if (options.body !== undefined) {
+    request.headers["Content-Type"] = "application/json";
+    request.body = JSON.stringify(options.body);
+  }
+
+  const response = await fetch(path, request);
+  let result = null;
+
+  try {
+    result = await response.json();
+  } catch {
+    result = null;
+  }
+
+  if (!response.ok) {
+    const detail = result && result.detail;
+    throw new Error(typeof detail === "string" ? detail : `请求失败：${response.status}`);
+  }
+
+  return result;
+}
+
+function reportError(error) {
+  console.error(error);
+  alert(error.message || String(error));
+}
+
+function closeDialog(id) {
+  const dialog = document.getElementById(id);
+  if (dialog && dialog.open) {
+    dialog.close();
+  }
+}
+
+function showDialog(dialog) {
+  if (dialog && !dialog.open) {
+    dialog.showModal();
+  }
+}
+
+document.querySelectorAll("[data-close]").forEach((button) => {
+  button.addEventListener("click", () => {
+    closeDialog(button.dataset.close);
+  });
+});
+
+// ----------------------------
+// 3. 分屏与终端通信核心
+// ----------------------------
+
+function visibleCount() {
+  if (state.layout === "single") return 1;
+  if (state.layout === "grid") return 4;
+  return 2;
+}
+
+function activePane() {
+  return state.panes[state.active];
+}
+
+function sendMessage(pane, message) {
+  if (!pane || pane.socket.readyState !== WebSocket.OPEN) {
+    if (message.type !== "resize") {
+      setStatus("终端未连接，无法发送");
+    }
+    return false;
+  }
+
+  pane.socket.send(JSON.stringify(message));
+  return true;
+}
+
+function sendInput(pane, data) {
+  return sendMessage(pane, {
+    type: "input",
+    data,
+  });
+}
+
+function updatePredictionButton() {
+  const pane = activePane();
+  const enabled = Boolean(pane && pane.tracking);
+  const button = $("#predictionButton");
+  if (button) {
+    button.textContent = `历史预测：${enabled ? "开" : "关"}`;
+    button.classList.toggle("active", enabled);
+  }
+}
+
+function clearTracking(pane) {
+  pane.tracking = true;
+  pane.input = "";
+  pane.draftInput = "";
+  pane.historyIndex = -1;
+  pane.ghostText = "";
+  pane.ghost.textContent = "";
+
+  if (pane.index === state.active) {
+    updatePredictionButton();
+  }
+}
+
+function activatePane(index, focusTerminal = true) {
+  const pane = state.panes[index];
+  if (!pane || pane.element.hidden) {
+    return;
+  }
+
+  state.active = index;
+
+  for (const item of state.panes) {
+    item.element.classList.toggle("active", item.index === index);
+  }
+
+  updatePredictionButton();
+
+  if (focusTerminal) {
+    pane.term.focus();
+  }
+}
+
+function layoutPanes() {
+  const count = visibleCount();
+
+  if (state.focused !== null && state.focused >= count) {
+    state.focused = null;
+  }
+
+  if (state.active >= count) {
+    state.active = 0;
+  }
+
+  workspace.className = `workspace layout-${state.layout}`;
+
+  if (state.focused !== null) {
+    workspace.classList.add("focused");
+    state.active = state.focused;
+  }
+
+  for (const pane of state.panes) {
+    const visible = state.focused !== null
+      ? pane.index === state.focused
+      : pane.index < count;
+
+    pane.element.hidden = !visible;
+    pane.element.classList.toggle("focused", pane.index === state.focused);
+    pane.maxButton.textContent = pane.index === state.focused ? "❐" : "□";
+    pane.maxButton.title = pane.index === state.focused ? "还原" : "最大化";
+    pane.element.classList.toggle("active", pane.index === state.active);
+  }
+
+  document.querySelectorAll(".layout-btn").forEach((button) => {
+    button.classList.toggle("active", button.dataset.layout === state.layout);
+  });
+
+  updatePredictionButton();
+
+  requestAnimationFrame(() => {
+    fitVisible();
+    const pane = activePane();
+    if (pane && !pane.element.hidden) {
+      pane.term.focus();
+    }
+  });
+}
+
+function toggleFocus() {
+  if (visibleCount() === 1 && state.focused === null) {
+    return;
+  }
+  state.focused = state.focused === null ? state.active : null;
+  layoutPanes();
+}
+function fitPane(pane) {
+  if (pane.element.hidden) {
+    return;
+  }
+
+  try {
+    pane.fit.fit();
+
+    // 预留 2 列宽度余量防右边缘吞字，预留 1 行高度余量防底部交互行被遮挡
+    const safeCols = Math.max(20, pane.term.cols - 2);
+    const safeRows = Math.max(4, pane.term.rows - 1);
+
+    // 同步调整前端 xterm 自身的行列数，使前后端折行边界 100% 一致
+    if (pane.term.cols !== safeCols || pane.term.rows !== safeRows) {
+      pane.term.resize(safeCols, safeRows);
+    }
+
+    sendMessage(pane, {
+      type: "resize",
+      rows: safeRows,
+      cols: safeCols,
+    });
+
+    positionGhost(pane);
+  } catch (error) {
+    console.error("Terminal resize failed:", error);
+  }
+}
+
+
+function fitVisible() {
+  for (const pane of state.panes) {
+    if (!pane.element.hidden) {
+      fitPane(pane);
+    }
+  }
+}
+
+let fitTimer = null;
+function scheduleFit() {
+  clearTimeout(fitTimer);
+  fitTimer = setTimeout(fitVisible, 40);
+}
+
+window.addEventListener("resize", scheduleFit);
+const resizeObserver = new ResizeObserver(scheduleFit);
+resizeObserver.observe(workspace);
+
+// ----------------------------
+// 4. 近十条历史自动补全（Ghost Text）
+// ----------------------------
+
+function predictionCandidate(pane) {
+  if (!pane.tracking || !pane.input) {
+    return "";
+  }
+
+  const recentTen = state.history.slice(0, 10);
+  const shortcutCandidates = state.groups.flatMap((group) =>
+    group.commands
+      .map((command) => command.content)
+      .filter((content) => !content.includes("\n") && !content.includes("\r")),
+  );
+
+  const candidates = [...recentTen, ...shortcutCandidates];
+  const lowerInput = pane.input.toLowerCase();
+
+  const match = candidates.find(
+    (candidate) =>
+      candidate.toLowerCase().startsWith(lowerInput) &&
+      candidate.length > pane.input.length,
+  );
+
+  return match ? match.slice(pane.input.length) : "";
+}
+
+function positionGhost(pane) {
+  const text = predictionCandidate(pane);
+  pane.ghostText = text;
+  pane.ghost.textContent = text;
+
+  if (!text || pane.element.hidden) {
+    return;
+  }
+
+  const screen = pane.element.querySelector(".xterm-screen");
+  if (!screen) {
+    pane.ghost.textContent = "";
+    return;
+  }
+
+  const screenRect = screen.getBoundingClientRect();
+  const wrapRect = pane.wrap.getBoundingClientRect();
+
+  const cellWidth = screenRect.width / pane.term.cols;
+  const cellHeight = screenRect.height / pane.term.rows;
+
+  const cursorX = pane.term.buffer.active.cursorX;
+  const cursorY = pane.term.buffer.active.cursorY;
+  const remainingColumns = pane.term.cols - cursorX;
+
+  pane.ghost.style.left = `${screenRect.left - wrapRect.left + cursorX * cellWidth}px`;
+  pane.ghost.style.top = `${screenRect.top - wrapRect.top + cursorY * cellHeight}px`;
+  pane.ghost.style.width = `${Math.max(0, remainingColumns * cellWidth)}px`;
+  pane.ghost.style.height = `${cellHeight}px`;
+  pane.ghost.style.lineHeight = `${cellHeight}px`;
+  pane.ghost.style.fontSize = `${pane.term.options.fontSize}px`;
+  pane.ghost.style.fontFamily = pane.term.options.fontFamily;
+}
+
+function updateTrackedInput(pane, data) {
+  if (!pane.tracking) {
+    return;
+  }
+
+  if (data === "\r") {
+    saveHistory(pane.input);
+    clearTracking(pane);
+    return;
+  }
+
+  if (data === "\x7f" || data === "\b") {
+    pane.input = [...pane.input].slice(0, -1).join("");
+    pane.historyIndex = -1;
+    return;
+  }
+
+  if (!/[\x00-\x1f\x7f]/.test(data)) {
+    pane.input += data;
+    pane.historyIndex = -1;
+    return;
+  }
+
+  clearTracking(pane);
+}
+
+// ----------------------------
+// 5. 创建终端分屏实例
+// ----------------------------
+function createPane(index) {
+  const element = document.createElement("section");
+  element.className = "pane";
+  element.hidden = index !== 0;
+
+  const header = document.createElement("div");
+  header.className = "pane-header";
+
+  const dot = document.createElement("span");
+  dot.className = "dot";
+
+  const title = document.createElement("span");
+  title.className = "pane-title";
+  title.textContent = `Terminal #${index + 1}`;
+
+  const badge = document.createElement("span");
+  badge.className = "focus-badge";
+  badge.textContent = "全屏聚焦中";
+
+  const actions = document.createElement("span");
+  actions.className = "pane-actions";
+
+  const maxButton = document.createElement("button");
+  maxButton.className = "btn small";
+  maxButton.textContent = "□";
+  maxButton.title = "最大化";
+
+  actions.appendChild(maxButton);
+  header.append(dot, title, badge, actions);
+
+  const wrap = document.createElement("div");
+  wrap.className = "terminal-wrap";
+
+  const terminalElement = document.createElement("div");
+  terminalElement.className = "terminal";
+
+  const ghost = document.createElement("div");
+  ghost.className = "ghost";
+
+  wrap.append(terminalElement, ghost);
+  element.append(header, wrap);
+  workspace.appendChild(element);
+
+  const term = new Terminal({
+    cursorBlink: true,
+    fontSize: 16,
+    lineHeight: 1.25,
+    letterSpacing: 0.4,
+    fontFamily: "'JetBrains Mono Local', 'Cascadia Code', 'JetBrains Mono', Consolas, 'Microsoft YaHei', monospace",
+    scrollback: 20000,
+    scrollSensitivity: 3,
+    scrollOnUserInput: true,
+    allowProposedApi: false,
+     theme: {
+      background: "#1e1f22",
+      foreground: "#bcbec4",
+      cursor: "#ced0d6",
+      cursorAccent: "#1e1f22",
+      selectionBackground: "#214283",
+      black: "#1e1f22",
+      red: "#f75464",
+      green: "#6aab73",
+      yellow: "#e5c07b",
+      blue: "#56a8f5",
+      magenta: "#c77dbb",
+      cyan: "#2aacb8",
+      white: "#bcbec4",
+      brightBlack: "#5a5d63",
+      brightRed: "#fa7db8",
+      brightGreen: "#85c46c",
+      brightYellow: "#f2c55c",
+      brightBlue: "#70aeff",
+      brightMagenta: "#cf8e6d",
+      brightCyan: "#42c3d4",
+      brightWhite: "#dfe1e5",
+    },
+
+  });
+
+  const fit = new FitAddon.FitAddon();
+  const webLinks = new WebLinksAddon.WebLinksAddon();
+
+  term.loadAddon(fit);
+  term.loadAddon(webLinks);
+  term.open(terminalElement);
+
+  const wsProtocol = location.protocol === "https:" ? "wss:" : "ws:";
+  const socket = new WebSocket(`${wsProtocol}//${location.host}/ws/terminal`);
+  socket.binaryType = "arraybuffer";
+
+  const pane = {
+    index,
+    element,
+    wrap,
+    ghost,
+    term,
+    fit,
+    socket,
+    maxButton,
+    tracking: true,
+    input: "",
+    draftInput: "",
+    historyIndex: -1,
+    ghostText: "",
+  };
+
+  element.addEventListener("pointerdown", () => {
+    activatePane(index, false);
+  });
+
+  maxButton.addEventListener("click", (event) => {
+    event.stopPropagation();
+    activatePane(index, false);
+    toggleFocus();
+  });
+
+  // 输出微缓冲器：防止 Windows ConPTY 把单个单词拆成两个网络包导致高亮失效
+  let writeBuffer = "";
+  let flushTimer = null;
+
+  function flushTerminalBuffer() {
+    flushTimer = null;
+    if (!writeBuffer) return;
+    const chunk = writeBuffer;
+    writeBuffer = "";
+    term.write(highlightTerminalOutput(chunk), () => {
+      pane.term.scrollToBottom();
+      positionGhost(pane);
+    });
+  }
+
+
+  function enqueueOutput(text) {
+    writeBuffer += text;
+    if (writeBuffer.includes("\n") || writeBuffer.length > 256) {
+      if (flushTimer) clearTimeout(flushTimer);
+      flushTerminalBuffer();
+    } else if (!flushTimer) {
+      flushTimer = setTimeout(flushTerminalBuffer, 16);
+    }
+  }
+
+  socket.addEventListener("open", () => {
+    if (pane.index === state.active) {
+      setStatus(`Terminal #${index + 1} 已连接`);
+    }
+    if (!pane.element.hidden) {
+      fitPane(pane);
+    }
+  });
+
+  socket.addEventListener("message", (event) => {
+    if (event.data instanceof ArrayBuffer) {
+      const text = utf8Decoder.decode(new Uint8Array(event.data), { stream: true });
+      enqueueOutput(text);
+      return;
+    }
+
+    try {
+      const message = JSON.parse(event.data);
+      if (message.type === "output") {
+        enqueueOutput(message.data);
+      } else if (message.type === "error") {
+        term.writeln(`\r\n\x1b[1;31m${message.message}\x1b[0m`);
+      }
+    } catch (error) {
+      console.error(error);
+    }
+  });
+
+  socket.addEventListener("close", () => {
+    flushTerminalBuffer();
+    clearTracking(pane);
+    term.writeln("\r\n\x1b[31m[终端连接已关闭]\x1b[0m");
+    setStatus(`Terminal #${index + 1} 已断开；刷新页面可重新创建会话`);
+  });
+
+  socket.addEventListener("error", () => {
+    setStatus(`Terminal #${index + 1} 连接错误`);
+  });
+
+
+  term.onData((data) => {
+    updateTrackedInput(pane, data);
+    sendInput(pane, data);
+    requestAnimationFrame(() => {
+      positionGhost(pane);
+    });
+  });
+
+  function replaceCurrentLine(pane, newText) {
+    const charCount = [...pane.input].length;
+    const backspaces = "\b".repeat(charCount);
+
+    pane.input = newText;
+    pane.ghostText = "";
+    pane.ghost.textContent = "";
+
+    sendInput(pane, backspaces + newText);
+  }
+
+  term.attachCustomKeyEventHandler((event) => {
+    if (event.type !== "keydown") {
+      return true;
+    }
+
+    if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === "e") {
+      event.preventDefault();
+      openEditor();
+      return false;
+    }
+
+    if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === "z") {
+      event.preventDefault();
+      toggleFocus();
+      return false;
+    }
+
+    if (event.key === "Escape" && state.focused !== null) {
+      event.preventDefault();
+      state.focused = null;
+      layoutPanes();
+      return false;
+    }
+
+    if (pane.tracking && event.ctrlKey && !event.shiftKey && event.key.toLowerCase() === "r") {
+      event.preventDefault();
+      openHistory();
+      return false;
+    }
+
+    if (pane.tracking && event.key === "ArrowRight" && pane.ghostText) {
+      event.preventDefault();
+      const accepted = pane.ghostText;
+      pane.input += accepted;
+      pane.ghostText = "";
+      pane.ghost.textContent = "";
+      sendInput(pane, accepted);
+      return false;
+    }
+
+    if (pane.tracking && event.key === "ArrowUp" && state.history.length > 0) {
+      event.preventDefault();
+      if (pane.historyIndex === -1) {
+        pane.draftInput = pane.input;
+      }
+      if (pane.historyIndex < state.history.length - 1) {
+        pane.historyIndex += 1;
+        replaceCurrentLine(pane, state.history[pane.historyIndex]);
+      }
+      return false;
+    }
+
+    if (pane.tracking && event.key === "ArrowDown" && pane.historyIndex >= 0) {
+      event.preventDefault();
+      if (pane.historyIndex > 0) {
+        pane.historyIndex -= 1;
+        replaceCurrentLine(pane, state.history[pane.historyIndex]);
+      } else {
+        pane.historyIndex = -1;
+        replaceCurrentLine(pane, pane.draftInput);
+      }
+      return false;
+    }
+
+    if (
+      pane.tracking &&
+      (event.key === "ArrowLeft" ||
+        event.key === "Home" ||
+        event.key === "End" ||
+        event.key === "Delete" ||
+        event.key === "Tab")
+    ) {
+      clearTracking(pane);
+    }
+
+    return true;
+  });
+
+  return pane;
+}
+
+function sendCommand(content, autoEnter) {
+  const pane = activePane();
+  if (!pane || pane.socket.readyState !== WebSocket.OPEN) {
+    setStatus("当前终端未连接");
+    return;
+  }
+
+  clearTracking(pane);
+
+  const normalized = content.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  pane.term.paste(normalized);
+
+  if (autoEnter) {
+    if (!normalized.includes("\n")) {
+      saveHistory(normalized);
+    }
+    sendInput(pane, "\r");
+  } else {
+    if (!normalized.includes("\n")) {
+      pane.input = normalized;
+    }
+  }
+
+  pane.term.scrollToBottom();
+  pane.term.focus();
+}
+
+function setLayout(layout) {
+  state.layout = layout;
+  state.focused = null;
+  layoutPanes();
+}
+
+document.querySelectorAll(".layout-btn").forEach((button) => {
+  button.addEventListener("click", () => {
+    setLayout(button.dataset.layout);
+  });
+});
+
+if ($("#predictionButton")) {
+  $("#predictionButton").addEventListener("click", () => {
+    const pane = activePane();
+    if (!pane) return;
+
+    pane.tracking = !pane.tracking;
+    pane.input = "";
+    pane.draftInput = "";
+    pane.historyIndex = -1;
+    pane.ghostText = "";
+    pane.ghost.textContent = "";
+    updatePredictionButton();
+
+    setStatus(
+      pane.tracking
+        ? "历史预测与上下键翻页已开启"
+        : "已暂停前端历史接管（上下键还原为原生控制）",
+    );
+    pane.term.focus();
+  });
+}
+
+// ----------------------------
+// 6. 品牌设置
+// ----------------------------
+
+function renderSettings() {
+  document.title = state.settings.title;
+  if ($("#brandTitle")) {
+    $("#brandTitle").textContent = state.settings.title;
+  }
+
+  const logo = $("#brandLogo");
+  if (!logo) return;
+  logo.replaceChildren();
+
+  if (state.settings.logo) {
+    const image = document.createElement("img");
+    image.alt = "Logo";
+    image.src = state.settings.logo;
+    image.addEventListener("error", () => {
+      logo.textContent = ">_";
+    });
+    logo.appendChild(image);
+  } else {
+    logo.textContent = ">_";
+  }
+}
+
+async function loadSettings() {
+  state.settings = await api("/api/settings");
+  renderSettings();
+}
+
+function openSettings() {
+  $("#settingsTitle").value = state.settings.title;
+  $("#settingsLogoUrl").value = state.settings.logo.startsWith("data:") ? "" : state.settings.logo;
+  $("#settingsLogoFile").value = "";
+  showDialog($("#settingsDialog"));
+}
+
+function readFileAsDataURL(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.addEventListener("load", () => resolve(reader.result));
+    reader.addEventListener("error", () => reject(reader.error));
+    reader.readAsDataURL(file);
+  });
+}
+
+if ($("#brandButton")) $("#brandButton").addEventListener("click", openSettings);
+if ($("#settingsButton")) $("#settingsButton").addEventListener("click", openSettings);
+
+if ($("#saveSettingsButton")) {
+  $("#saveSettingsButton").addEventListener("click", async () => {
+    try {
+      const title = $("#settingsTitle").value.trim();
+      const file = $("#settingsLogoFile").files[0];
+      let logo = $("#settingsLogoUrl").value.trim();
+
+      if (file) {
+        const allowed = ["image/png", "image/jpeg", "image/svg+xml"];
+        if (!allowed.includes(file.type)) {
+          throw new Error("请选择 PNG、JPG 或 SVG 图片");
+        }
+        if (file.size > 1_000_000) {
+          throw new Error("图片不能超过 1 MB");
+        }
+        logo = await readFileAsDataURL(file);
+      } else if (!logo && state.settings.logo.startsWith("data:")) {
+        if (confirm("当前使用上传的图片。确定移除并恢复默认图标？")) {
+          logo = "";
+        } else {
+          logo = state.settings.logo;
+        }
+      }
+
+      await api("/api/settings", {
+        method: "PUT",
+        body: { title, logo },
+      });
+
+      await loadSettings();
+      closeDialog("settingsDialog");
+      setStatus("品牌设置已保存");
+    } catch (error) {
+      reportError(error);
+    }
+  });
+}
+
+// ----------------------------
+// 7. 快捷命令（同时兼容顶部/底部栏与 Xshell 侧边栏）
+// ----------------------------
+
+function commandPreview(content) {
+  return content.replace(/\s+/g, " ").trim();
+}
+
+function fillGroupSelect(select, selectedId = null) {
+  if (!select) return;
+  select.replaceChildren();
+  for (const group of state.groups) {
+    const option = document.createElement("option");
+    option.value = String(group.id);
+    option.textContent = group.name;
+    select.appendChild(option);
+  }
+  if (selectedId !== null) {
+    select.value = String(selectedId);
+  }
+}
+
+let expandedGroups = new Set(JSON.parse(localStorage.getItem("xshell-expanded-groups") || "[]"));
+let isFirstGroupLoad = localStorage.getItem("xshell-expanded-groups") === null;
+
+function saveExpandedGroups() {
+  localStorage.setItem("xshell-expanded-groups", JSON.stringify([...expandedGroups]));
+}
+
+const xshellSidebar = $("#xshellSidebar");
+const sidebarTree = $("#sidebarTree");
+const sidebarSearchInput = $("#sidebarSearchInput");
+const contextMenu = $("#contextMenu");
+
+function hideContextMenu() {
+  if (contextMenu) contextMenu.classList.remove("open");
+}
+
+document.addEventListener("click", hideContextMenu);
+document.addEventListener("contextmenu", (e) => {
+  if (!e.target.closest("#sidebarTree")) {
+    hideContextMenu();
+  }
+});
+
+function showContextMenu(x, y, items) {
+  if (!contextMenu) return;
+  contextMenu.replaceChildren();
+
+  for (const item of items) {
+    if (item === "divider") {
+      const div = document.createElement("div");
+      div.className = "context-menu-divider";
+      contextMenu.appendChild(div);
+      continue;
+    }
+
+    const btn = document.createElement("button");
+    btn.className = `context-menu-item ${item.danger ? "danger" : ""}`;
+    btn.textContent = item.label;
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      hideContextMenu();
+      item.action();
+    });
+    contextMenu.appendChild(btn);
+  }
+
+  contextMenu.classList.add("open");
+  const rect = contextMenu.getBoundingClientRect();
+  contextMenu.style.left = `${Math.max(4, Math.min(x, window.innerWidth - rect.width - 8))}px`;
+  contextMenu.style.top = `${Math.max(4, Math.min(y, window.innerHeight - rect.height - 8))}px`;
+}
+
+function renderSidebarTree() {
+  if (!sidebarTree) return;
+  sidebarTree.replaceChildren();
+  const keyword = sidebarSearchInput ? sidebarSearchInput.value.trim().toLowerCase() : "";
+
+  if (isFirstGroupLoad && state.groups.length > 0) {
+    state.groups.forEach((g) => expandedGroups.add(g.id));
+    isFirstGroupLoad = false;
+    saveExpandedGroups();
+  }
+
+  for (const group of state.groups) {
+    const matchedCommands = keyword
+      ? group.commands.filter(
+          (cmd) =>
+            cmd.name.toLowerCase().includes(keyword) ||
+            cmd.content.toLowerCase().includes(keyword),
+        )
+      : group.commands;
+
+    if (keyword && matchedCommands.length === 0 && !group.name.toLowerCase().includes(keyword)) {
+      continue;
+    }
+
+    const groupEl = document.createElement("div");
+    const isExpanded = keyword ? true : expandedGroups.has(group.id);
+    groupEl.className = `tree-group ${isExpanded ? "expanded" : ""}`;
+
+    const headerEl = document.createElement("div");
+    headerEl.className = "tree-group-header";
+
+    const arrowEl = document.createElement("span");
+    arrowEl.className = "tree-arrow";
+    arrowEl.textContent = "▶";
+
+    const folderIcon = document.createElement("span");
+    folderIcon.textContent = isExpanded ? "📂" : "📁";
+
+    const nameEl = document.createElement("span");
+    nameEl.className = "tree-group-name";
+    nameEl.textContent = group.name;
+
+    const countEl = document.createElement("span");
+    countEl.className = "tree-group-count";
+    countEl.textContent = String(matchedCommands.length);
+
+    headerEl.append(arrowEl, folderIcon, nameEl, countEl);
+
+    headerEl.addEventListener("click", () => {
+      if (expandedGroups.has(group.id)) {
+        expandedGroups.delete(group.id);
+      } else {
+        expandedGroups.add(group.id);
+      }
+      saveExpandedGroups();
+      renderSidebarTree();
+    });
+
+    headerEl.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      showContextMenu(e.clientX, e.clientY, [
+        {
+          label: "⚡ 在此分组新建命令",
+          action: () => {
+            expandedGroups.add(group.id);
+            saveExpandedGroups();
+            openCommandDialog({ group_id: group.id, name: "", content: "", auto_enter: true });
+          },
+        },
+        {
+          label: "✏️ 重命名分组",
+          action: async () => {
+            const newName = prompt("重命名分组：", group.name);
+            if (!newName || !newName.trim()) return;
+            try {
+              await api(`/api/groups/${group.id}`, { method: "PUT", body: { name: newName.trim() } });
+              await loadGroups();
+            } catch (err) {
+              reportError(err);
+            }
+          },
+        },
+        "divider",
+        {
+          label: "🗑️ 删除此分组",
+          danger: true,
+          action: async () => {
+            if (!confirm(`确定删除分组“${group.name}”及其下所有快捷命令？`)) return;
+            try {
+              await api(`/api/groups/${group.id}`, { method: "DELETE" });
+              expandedGroups.delete(group.id);
+              saveExpandedGroups();
+              await loadGroups();
+            } catch (err) {
+              reportError(err);
+            }
+          },
+        },
+      ]);
+    });
+
+    const childrenEl = document.createElement("div");
+    childrenEl.className = "tree-children";
+
+    for (const cmd of matchedCommands) {
+      const cmdEl = document.createElement("div");
+      cmdEl.className = "tree-cmd";
+      cmdEl.title = `${cmd.name}\n指令：${cmd.content}`;
+
+      const infoEl = document.createElement("div");
+      infoEl.className = "tree-cmd-info";
+
+      const titleEl = document.createElement("div");
+      titleEl.className = "tree-cmd-name";
+      titleEl.textContent = `${cmd.auto_enter ? "⚡" : "📝"} ${cmd.name}`;
+
+      const previewEl = document.createElement("div");
+      previewEl.className = "tree-cmd-preview";
+      previewEl.textContent = commandPreview(cmd.content);
+
+      infoEl.append(titleEl, previewEl);
+      cmdEl.appendChild(infoEl);
+
+      cmdEl.addEventListener("click", () => {
+        sendCommand(cmd.content, cmd.auto_enter);
+      });
+
+      cmdEl.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        showContextMenu(e.clientX, e.clientY, [
+          { label: "🚀 立即发送并执行", action: () => sendCommand(cmd.content, true) },
+          { label: "📋 仅填充到终端 (不回车)", action: () => sendCommand(cmd.content, false) },
+          "divider",
+          { label: "✏️ 编辑快捷命令", action: () => openCommandDialog(cmd) },
+          {
+            label: "🗑️ 删除命令",
+            danger: true,
+            action: async () => {
+              if (!confirm(`确定删除快捷命令“${cmd.name}”？`)) return;
+              try {
+                await api(`/api/commands/${cmd.id}`, { method: "DELETE" });
+                await loadGroups();
+              } catch (err) {
+                reportError(err);
+              }
+            },
+          },
+        ]);
+      });
+
+      childrenEl.appendChild(cmdEl);
+    }
+
+    groupEl.append(headerEl, childrenEl);
+    sidebarTree.appendChild(groupEl);
+  }
+}
+
+function renderGroupBar() {
+  const groupBar = $("#groupBar");
+  if (!groupBar) return;
+  groupBar.replaceChildren();
+
+  for (const group of state.groups) {
+    const item = document.createElement("div");
+    item.className = "group-item";
+
+    const button = document.createElement("button");
+    button.className = "btn small";
+    button.textContent = `📁 ${group.name}`;
+
+    const menu = document.createElement("div");
+    menu.className = "group-menu";
+
+    let closeTimer = null;
+    const open = () => {
+      clearTimeout(closeTimer);
+      item.classList.add("open");
+    };
+    const scheduleClose = () => {
+      clearTimeout(closeTimer);
+      closeTimer = setTimeout(() => item.classList.remove("open"), 250);
+    };
+
+    item.addEventListener("mouseenter", open);
+    item.addEventListener("mouseleave", scheduleClose);
+    button.addEventListener("click", () => item.classList.toggle("open"));
+
+    for (const command of group.commands) {
+      const commandButton = document.createElement("button");
+      commandButton.className = "command-item";
+
+      const title = document.createElement("div");
+      title.className = "command-title";
+
+      const nameSpan = document.createElement("span");
+      nameSpan.textContent = command.name;
+
+      const enterSpan = document.createElement("span");
+      enterSpan.className = "muted";
+      enterSpan.textContent = command.auto_enter ? "自动回车" : "仅填充";
+
+      title.append(nameSpan, enterSpan);
+
+      const preview = document.createElement("div");
+      preview.className = "command-preview";
+	  preview.textContent = commandPreview(command.content);
+
+      commandButton.append(title, preview);
+      commandButton.addEventListener("click", () => {
+        item.classList.remove("open");
+        sendCommand(command.content, command.auto_enter);
+      });
+      menu.appendChild(commandButton);
+    }
+
+    item.append(button, menu);
+    groupBar.appendChild(item);
+  }
+}
+
+function renderManager() {
+  const list = $("#managerList");
+  if (!list) return;
+  list.replaceChildren();
+
+  for (const group of state.groups) {
+    const box = document.createElement("div");
+    box.className = "manager-group";
+
+    const groupRow = document.createElement("div");
+    groupRow.className = "manager-row";
+
+    const name = document.createElement("strong");
+    name.textContent = `📁 ${group.name}`;
+
+    const rename = document.createElement("button");
+    rename.className = "btn small";
+    rename.textContent = "重命名";
+    rename.addEventListener("click", async () => {
+      const newName = prompt("分组名称", group.name);
+      if (newName === null) return;
+      try {
+        await api(`/api/groups/${group.id}`, { method: "PUT", body: { name: newName } });
+        await loadGroups();
+      } catch (error) {
+        reportError(error);
+      }
+    });
+
+    const remove = document.createElement("button");
+    remove.className = "btn small danger";
+    remove.textContent = "删除分组";
+    remove.addEventListener("click", async () => {
+      if (!confirm(`删除分组“${group.name}”及其所有命令？`)) return;
+      try {
+        await api(`/api/groups/${group.id}`, { method: "DELETE" });
+        await loadGroups();
+      } catch (error) {
+        reportError(error);
+      }
+    });
+
+    groupRow.append(name, rename, remove);
+    box.appendChild(groupRow);
+
+    for (const command of group.commands) {
+      const row = document.createElement("div");
+      row.className = "manager-row";
+
+      const commandName = document.createElement("span");
+      commandName.textContent = command.name;
+
+      const preview = document.createElement("span");
+      preview.className = "preview";
+      preview.textContent = commandPreview(command.content);
+
+      const edit = document.createElement("button");
+      edit.className = "btn small";
+      edit.textContent = "编辑";
+      edit.addEventListener("click", () => openCommandDialog(command));
+
+      const deleteButton = document.createElement("button");
+      deleteButton.className = "btn small danger";
+      deleteButton.textContent = "删除";
+      deleteButton.addEventListener("click", async () => {
+        if (!confirm(`删除快捷命令“${command.name}”？`)) return;
+        try {
+          await api(`/api/commands/${command.id}`, { method: "DELETE" });
+          await loadGroups();
+        } catch (error) {
+          reportError(error);
+        }
+      });
+
+      row.append(commandName, preview, edit, deleteButton);
+      box.appendChild(row);
+    }
+
+    list.appendChild(box);
+  }
+}
+
+async function loadGroups() {
+  state.groups = await api("/api/groups");
+  renderSidebarTree();
+  renderGroupBar();
+  renderManager();
+
+  const editorGroup = $("#editorGroup");
+  if (editorGroup) {
+    fillGroupSelect(editorGroup, editorGroup.value || null);
+  }
+}
+
+if ($("#toggleSidebarBtn") && xshellSidebar) {
+  $("#toggleSidebarBtn").addEventListener("click", () => {
+    const collapsed = xshellSidebar.classList.toggle("collapsed");
+    $("#toggleSidebarBtn").classList.toggle("active", !collapsed);
+    setTimeout(fitVisible, 160);
+  });
+}
+
+if ($("#sidebarResizer") && xshellSidebar) {
+  const resizer = $("#sidebarResizer");
+  let dragging = false;
+  resizer.addEventListener("mousedown", (e) => {
+    dragging = true;
+    resizer.classList.add("dragging");
+    document.body.style.cursor = "col-resize";
+    e.preventDefault();
+  });
+  document.addEventListener("mousemove", (e) => {
+    if (!dragging) return;
+    xshellSidebar.style.width = `${Math.max(180, Math.min(480, e.clientX))}px`;
+    scheduleFit();
+  });
+  document.addEventListener("mouseup", () => {
+    if (dragging) {
+      dragging = false;
+      resizer.classList.remove("dragging");
+      document.body.style.cursor = "";
+      fitVisible();
+    }
+  });
+}
+
+if ($("#sidebarAddGroupBtn")) {
+  $("#sidebarAddGroupBtn").addEventListener("click", async () => {
+    const name = prompt("请输入新分组名称：");
+    if (!name || !name.trim()) return;
+    try {
+      const created = await api("/api/groups", { method: "POST", body: { name: name.trim() } });
+      if (created && created.id) {
+        expandedGroups.add(created.id);
+        saveExpandedGroups();
+      }
+      await loadGroups();
+    } catch (error) {
+      reportError(error);
+    }
+  });
+}
+
+if ($("#sidebarAddCmdBtn")) {
+  $("#sidebarAddCmdBtn").addEventListener("click", () => openCommandDialog());
+}
+
+if ($("#sidebarCollapseAllBtn")) {
+  $("#sidebarCollapseAllBtn").addEventListener("click", () => {
+    if (expandedGroups.size > 0) {
+      expandedGroups.clear();
+    } else {
+      state.groups.forEach((g) => expandedGroups.add(g.id));
+    }
+    saveExpandedGroups();
+    renderSidebarTree();
+  });
+}
+
+if (sidebarSearchInput) {
+  sidebarSearchInput.addEventListener("input", renderSidebarTree);
+}
+
+// ----------------------------
+// 8. 多行编辑器与命令弹窗
+// ----------------------------
+
+function updateLineNumbers() {
+  const text = $("#editorText").value;
+  const count = text.split("\n").length;
+  $("#lineNumbers").textContent = Array.from({ length: count }, (_, i) => String(i + 1)).join("\n");
+}
+
+function openEditor() {
+  fillGroupSelect($("#editorGroup"), $("#editorGroup").value || null);
+  updateLineNumbers();
+  showDialog($("#editorDialog"));
+  $("#editorText").focus();
+}
+
+if ($("#editorButton")) $("#editorButton").addEventListener("click", openEditor);
+if ($("#editorText")) {
+  $("#editorText").addEventListener("input", updateLineNumbers);
+  $("#editorText").addEventListener("scroll", () => {
+    $("#lineNumbers").scrollTop = $("#editorText").scrollTop;
+  });
+}
+
+if ($("#sendEditorButton")) {
+  $("#sendEditorButton").addEventListener("click", () => {
+    const content = $("#editorText").value;
+    if (!content.trim()) return;
+    closeDialog("editorDialog");
+    sendCommand(content, true);
+  });
+}
+
+if ($("#saveEditorCommandButton")) {
+  $("#saveEditorCommandButton").addEventListener("click", () => {
+    const content = $("#editorText").value;
+    if (!content.trim()) {
+      alert("命令内容不能为空");
+      return;
+    }
+    if (!state.groups.length) {
+      alert("请先创建分组");
+      return;
+    }
+    openCommandDialog({
+      group_id: Number($("#editorGroup").value),
+      name: "",
+      content,
+      auto_enter: true,
+    });
+  });
+}
+
+function openCommandDialog(command = null) {
+  if (!state.groups.length) {
+    alert("请先创建分组");
+    return;
+  }
+
+  state.editingCommandId = command && command.id ? command.id : null;
+  $("#commandDialogTitle").textContent = state.editingCommandId ? "编辑快捷命令" : "新建快捷命令";
+  fillGroupSelect($("#commandGroup"), command ? command.group_id : state.groups[0].id);
+
+  $("#commandName").value = command ? command.name : "";
+  $("#commandContent").value = command ? command.content : "";
+  $("#commandAutoEnter").checked = command ? Boolean(command.auto_enter) : true;
+
+  showDialog($("#commandDialog"));
+  $("#commandName").focus();
+}
+
+if ($("#manageButton")) {
+  $("#manageButton").addEventListener("click", () => {
+    renderManager();
+    showDialog($("#managerDialog"));
+  });
+}
+
+if ($("#addGroupButton")) {
+  $("#addGroupButton").addEventListener("click", async () => {
+    const name = prompt("新分组名称");
+    if (name === null) return;
+    try {
+      await api("/api/groups", { method: "POST", body: { name } });
+      await loadGroups();
+    } catch (error) {
+      reportError(error);
+    }
+  });
+}
+
+if ($("#addCommandButton")) {
+  $("#addCommandButton").addEventListener("click", () => openCommandDialog());
+}
+
+if ($("#saveCommandButton")) {
+  $("#saveCommandButton").addEventListener("click", async () => {
+    try {
+      const body = {
+        group_id: Number($("#commandGroup").value),
+        name: $("#commandName").value.trim(),
+        content: $("#commandContent").value,
+        auto_enter: $("#commandAutoEnter").checked,
+      };
+      const id = state.editingCommandId;
+      await api(id ? `/api/commands/${id}` : "/api/commands", {
+        method: id ? "PUT" : "POST",
+        body,
+      });
+      await loadGroups();
+      closeDialog("commandDialog");
+      setStatus("快捷命令已保存");
+    } catch (error) {
+      reportError(error);
+    }
+  });
+}
+
+// ----------------------------
+// 9. 历史模糊搜索 (Ctrl+R)
+// ----------------------------
+
+function fuzzyMatch(text, query) {
+  const source = text.toLowerCase();
+  const target = query.toLowerCase();
+  let position = 0;
+
+  for (const character of source) {
+    if (character === target[position]) {
+      position += 1;
+    }
+    if (position === target.length) {
+      return true;
+    }
+  }
+  return target.length === 0;
+}
+
+function renderHistory() {
+  const query = $("#historyQuery").value.trim();
+  const results = $("#historyResults");
+  results.replaceChildren();
+
+  const matches = state.history.filter((item) => fuzzyMatch(item, query)).slice(0, 50);
+
+  if (!matches.length) {
+    const empty = document.createElement("p");
+    empty.className = "hint";
+    empty.textContent = "没有匹配的历史命令";
+    results.appendChild(empty);
+    return;
+  }
+
+  for (const command of matches) {
+    const button = document.createElement("button");
+    button.className = "history-result";
+    button.textContent = command;
+
+    button.addEventListener("click", () => {
+      const pane = activePane();
+      closeDialog("historyDialog");
+      if (!pane || !pane.tracking) return;
+
+      const backspaces = "\b".repeat([...pane.input].length);
+      sendInput(pane, backspaces + command);
+      pane.input = command;
+      pane.ghostText = "";
+      pane.ghost.textContent = "";
+      pane.term.focus();
+    });
+
+    results.appendChild(button);
+  }
+}
+
+function openHistory() {
+  $("#historyQuery").value = "";
+
+  renderHistory();
+  showDialog($("#historyDialog"));
+  $("#historyQuery").focus();
+}
+
+if ($("#historyQuery")) {
+  $("#historyQuery").addEventListener("input", renderHistory);
+}
+
+// ----------------------------
+// 10. 全局快捷键与启动
+// ----------------------------
+
+document.addEventListener("keydown", (event) => {
+  if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === "e") {
+    event.preventDefault();
+    if (!$("#editorDialog").open) {
+      openEditor();
+    }
+    return;
+  }
+
+  if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === "z") {
+    if (document.querySelector("dialog[open]")) return;
+    event.preventDefault();
+    toggleFocus();
+    return;
+  }
+
+  if (event.key === "Escape" && state.focused !== null && !document.querySelector("dialog[open]")) {
+    event.preventDefault();
+    state.focused = null;
+    layoutPanes();
+  }
+});
+
+async function start() {
+  if (
+    typeof Terminal === "undefined" ||
+    typeof FitAddon === "undefined" ||
+    typeof WebLinksAddon === "undefined"
+  ) {
+    setStatus("缺少本地终端库，请运行 python backend/main.py --vendor");
+    return;
+  }
+
+  for (let index = 0; index < 4; index += 1) {
+    state.panes.push(createPane(index));
+  }
+
+  layoutPanes();
+
+  try {
+    await Promise.all([loadSettings(), loadGroups()]);
+  } catch (error) {
+    reportError(error);
+  }
+}
+// ----------------------------
+// 11. Windows CMD 常用命令速查手册 (Help)
+// ----------------------------
+
+const CMD_HELP_DATA = [
+  {
+    category: "📁 目录与文件操作",
+    items: [
+      { cmd: "dir", desc: "列出当前目录下的所有文件和子文件夹", example: "dir /a /o:d" },
+      { cmd: "cd", desc: "切换当前工作目录（跨盘符需加 /d）", example: "cd /d D:\\Projects" },
+      { cmd: "mkdir / md", desc: "创建新文件夹（支持多级目录）", example: "mkdir app\\logs" },
+      { cmd: "copy / xcopy", desc: "复制文件或整个目录树", example: "xcopy src dest /E /I /Y" },
+      { cmd: "del / rmdir", desc: "删除文件（del）或删除整个文件夹（rmdir /s /q）", example: "del /f /q temp.log" },
+      { cmd: "type / more", desc: "查看纯文本文件内容（more 支持分页）", example: "type README.md" },
+      { cmd: "where", desc: "查找可执行文件在系统 PATH 中的安装路径", example: "where python" },
+    ],
+  },
+  {
+    category: "🌐 网络诊断与端口排查",
+    items: [
+      { cmd: "ipconfig", desc: "查看本机 IP 地址、网关及 DNS 配置（/all 显示详情）", example: "ipconfig /all" },
+      { cmd: "ping", desc: "测试与目标主机的网络连通性与延迟（-t 持续测试）", example: "ping 127.0.0.1 -n 4" },
+      { cmd: "netstat", desc: "查看网络连接与端口占用情况（结合 findstr 查指定端口）", example: "netstat -ano | findstr :8080" },
+      { cmd: "tracert", desc: "追踪数据包到达目标主机经过的路由节点", example: "tracert https://microsoft.com" },
+      { cmd: "nslookup", desc: "查询域名对应的 DNS 解析记录", example: "nslookup github.com" },
+      { cmd: "curl", desc: "发送 HTTP/HTTPS 请求测试接口连通性", example: "curl -I http://127.0.0.1:8080" },
+    ],
+  },
+  {
+    category: "⚙️ 进程与系统管理",
+    items: [
+      { cmd: "tasklist", desc: "列出当前正在运行的所有进程及 PID", example: "tasklist | findstr python" },
+      { cmd: "taskkill", desc: "按进程名或 PID 强制结束进程（/F 强制，/T 含子进程）", example: "taskkill /F /IM python.exe" },
+      { cmd: "systeminfo", desc: "查看操作系统版本、内存、CPU 与补丁详细信息", example: "systeminfo | findstr /B /C:\"OS\"" },
+      { cmd: "set", desc: "查看或临时设置当前终端环境变量", example: "set PATH" },
+      { cmd: "cls", desc: "清空当前终端屏幕内容", example: "cls" },
+      { cmd: "help", desc: "在终端内直接查看某条命令的官方参数帮助", example: "help netstat" },
+    ],
+  },
+  {
+    category: "🔎 文本过滤与管道组合",
+    items: [
+      { cmd: "findstr", desc: "在输出或文件中按关键字/正则表达式搜索文本", example: "netstat -ano | findstr LISTENING" },
+      { cmd: "> 与 >>", desc: "将命令输出重定向覆盖（>）或追加（>>）保存到文件", example: "ipconfig /all > network.txt" },
+      { cmd: "&& 与 ||", desc: "多条命令顺序执行（&& 前一条成功才执行下一条）", example: "python --version && pip list" },
+    ],
+  },
+];
+
+function renderHelpCommands(keyword = "") {
+  const container = $("#helpCommandList");
+  if (!container) return;
+  container.replaceChildren();
+
+  const q = keyword.trim().toLowerCase();
+
+  for (const group of CMD_HELP_DATA) {
+    const matched = q
+      ? group.items.filter(
+          (item) =>
+            item.cmd.toLowerCase().includes(q) ||
+            item.desc.toLowerCase().includes(q) ||
+            item.example.toLowerCase().includes(q),
+        )
+      : group.items;
+
+    if (!matched.length) continue;
+
+    const section = document.createElement("div");
+    section.style.cssText =
+      "background: var(--panel-dark); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px;";
+
+    const title = document.createElement("div");
+    title.style.cssText =
+      "font-weight: 700; font-size: 14px; color: var(--accent-soft, #548af7); margin-bottom: 8px;";
+    title.textContent = group.category;
+    section.appendChild(title);
+
+    for (const item of matched) {
+      const row = document.createElement("div");
+      row.style.cssText =
+        "display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 0; border-top: 1px solid rgba(57, 59, 64, 0.5);";
+
+      const left = document.createElement("div");
+      left.style.cssText = "flex: 1; min-width: 0;";
+
+      const topLine = document.createElement("div");
+      topLine.style.cssText = "display: flex; align-items: center; gap: 8px; flex-wrap: wrap;";
+
+      const cmdCode = document.createElement("code");
+      cmdCode.style.cssText =
+        "font-family: var(--font-mono); font-weight: 700; color: #e5c07b; background: var(--bg); padding: 2px 6px; border-radius: 4px;";
+      cmdCode.textContent = item.cmd;
+
+      const descSpan = document.createElement("span");
+      descSpan.style.cssText = "font-size: 13px; color: var(--text);";
+      descSpan.textContent = item.desc;
+
+      topLine.append(cmdCode, descSpan);
+
+      const exLine = document.createElement("div");
+      exLine.style.cssText =
+        "margin-top: 4px; font-family: var(--font-mono); font-size: 12px; color: #6aab73;";
+      exLine.textContent = `示例: ${item.example}`;
+
+      left.append(topLine, exLine);
+
+      const fillBtn = document.createElement("button");
+      fillBtn.className = "btn small";
+      fillBtn.style.flexShrink = "0";
+      fillBtn.textContent = "📋 填入终端";
+      fillBtn.title = "填充到当前终端（不自动回车）";
+      fillBtn.addEventListener("click", () => {
+        closeDialog("helpDialog");
+        sendCommand(item.example, false);
+      });
+
+      row.append(left, fillBtn);
+      section.appendChild(row);
+    }
+
+    container.appendChild(section);
+  }
+
+  if (!container.children.length) {
+    const empty = document.createElement("p");
+    empty.className = "hint";
+    empty.textContent = "未找到匹配的命令，可点击右上角前往微软官方文档检索。";
+    container.appendChild(empty);
+  }
+}
+
+if ($("#helpButton")) {
+  $("#helpButton").addEventListener("click", () => {
+    if ($("#helpSearchInput")) $("#helpSearchInput").value = "";
+    renderHelpCommands("");
+    showDialog($("#helpDialog"));
+    if ($("#helpSearchInput")) $("#helpSearchInput").focus();
+  });
+}
+
+if ($("#helpSearchInput")) {
+  $("#helpSearchInput").addEventListener("input", (e) => {
+    renderHelpCommands(e.target.value);
+  });
+}
+
+start();
