@@ -910,8 +910,36 @@ function normalizePath(path) {
     .filter(Boolean)
     .join("/");
 }
+// 记录已展开的文件夹路径与首次加载标记
+let expandedGroups = new Set(
+  JSON.parse(localStorage.getItem("xshell-expanded-paths-v2") || "[]")
+);
+let isFirstGroupLoad = localStorage.getItem("xshell-expanded-paths-v2") === null;
 
-// 获取所有文件夹的完整路径列表（包含隐式中间父目录），按层级排序
+function saveExpandedGroups() {
+  localStorage.setItem("xshell-expanded-paths-v2", JSON.stringify([...expandedGroups]));
+}
+
+
+// 文件夹自定义排序权重持久化
+let folderOrderMap = JSON.parse(localStorage.getItem("xshell-folder-order") || "{}");
+
+function saveFolderOrder() {
+  localStorage.setItem("xshell-folder-order", JSON.stringify(folderOrderMap));
+}
+
+function compareFolders(a, b) {
+  const orderA = folderOrderMap[a.fullPath];
+  const orderB = folderOrderMap[b.fullPath];
+  if (orderA !== undefined && orderB !== undefined && orderA !== orderB) {
+    return orderA - orderB;
+  }
+  if (orderA !== undefined && orderB === undefined) return -1;
+  if (orderA === undefined && orderB !== undefined) return 1;
+  return a.shortName.localeCompare(b.shortName, "zh-CN");
+}
+
+// 获取所有文件夹的完整路径列表（包含隐式中间父目录），按自定义顺序排列
 function getAllFolderPaths() {
   const pathSet = new Set();
   for (const g of state.groups) {
@@ -922,7 +950,11 @@ function getAllFolderPaths() {
       pathSet.add(acc);
     }
   }
-  return [...pathSet].sort((a, b) => a.localeCompare(b, "zh-CN"));
+  return [...pathSet].sort((a, b) => {
+    const nameA = a.split("/").pop();
+    const nameB = b.split("/").pop();
+    return compareFolders({ fullPath: a, shortName: nameA }, { fullPath: b, shortName: nameB });
+  });
 }
 
 // 填充层级下拉框（支持缩进显示多层目录）
@@ -930,9 +962,14 @@ function fillGroupSelect(select, selectedId = null) {
   if (!select) return;
   select.replaceChildren();
 
-  const sorted = [...state.groups].sort((a, b) =>
-    normalizePath(a.name).localeCompare(normalizePath(b.name), "zh-CN")
-  );
+  const sorted = [...state.groups].sort((a, b) => {
+    const pathA = normalizePath(a.name);
+    const pathB = normalizePath(b.name);
+    return compareFolders(
+      { fullPath: pathA, shortName: pathA.split("/").pop() },
+      { fullPath: pathB, shortName: pathB.split("/").pop() }
+    );
+  });
 
   for (const group of sorted) {
     const parts = normalizePath(group.name).split("/");
@@ -958,11 +995,10 @@ function fillParentFolderSelect(selectedParentPath = "", excludePrefix = "") {
 
   const rootOpt = document.createElement("option");
   rootOpt.value = "";
-  rootOpt.textContent = "📁 （创建根文件夹）";
+  rootOpt.textContent = "📁 （作为顶级根文件夹）";
   select.appendChild(rootOpt);
 
   for (const fullPath of getAllFolderPaths()) {
-    // 移动/重命名时，不能把自己或自己的子目录选为父目录
     if (
       excludePrefix &&
       (fullPath === excludePrefix || fullPath.startsWith(`${excludePrefix}/`))
@@ -981,62 +1017,69 @@ function fillParentFolderSelect(selectedParentPath = "", excludePrefix = "") {
   select.value = selectedParentPath;
 }
 
-// 记录已展开的文件夹路径（使用路径字符串，支持任意深度记忆）
-let expandedGroups = new Set(
-  JSON.parse(localStorage.getItem("xshell-expanded-paths") || "[]")
-);
-let isFirstGroupLoad = localStorage.getItem("xshell-expanded-paths") === null;
+// 级联重命名或移动文件夹路径（供弹窗与拖拽共用）
+async function moveOrRenameFolder(oldFullPath, newFullPath) {
+  if (!oldFullPath || !newFullPath || oldFullPath === newFullPath) return;
 
-function saveExpandedGroups() {
-  localStorage.setItem("xshell-expanded-paths", JSON.stringify([...expandedGroups]));
-}
-
-const xshellSidebar = $("#xshellSidebar");
-const sidebarTree = $("#sidebarTree");
-const sidebarSearchInput = $("#sidebarSearchInput");
-const contextMenu = $("#contextMenu");
-
-function hideContextMenu() {
-  if (contextMenu) contextMenu.classList.remove("open");
-}
-
-document.addEventListener("click", hideContextMenu);
-document.addEventListener("contextmenu", (e) => {
-  if (!e.target.closest("#sidebarTree")) {
-    hideContextMenu();
+  // 防止把父文件夹拖入自己的子文件夹中
+  if (newFullPath.startsWith(`${oldFullPath}/`)) {
+    setStatus("无法将文件夹移动到其自身的子文件夹内");
+    return;
   }
-});
 
-function showContextMenu(x, y, items) {
-  if (!contextMenu) return;
-  contextMenu.replaceChildren();
+  const affected = state.groups.filter((g) => {
+    const p = normalizePath(g.name);
+    return p === oldFullPath || p.startsWith(`${oldFullPath}/`);
+  });
 
-  for (const item of items) {
-    if (item === "divider") {
-      const div = document.createElement("div");
-      div.className = "context-menu-divider";
-      contextMenu.appendChild(div);
-      continue;
+  if (affected.length === 0) {
+    await ensureGroupByPath(newFullPath);
+  } else {
+    for (const g of affected) {
+      const p = normalizePath(g.name);
+      const updatedPath = newFullPath + p.slice(oldFullPath.length);
+      await api(`/api/groups/${g.id}`, {
+        method: "PUT",
+        body: { name: updatedPath },
+      });
     }
-
-    const btn = document.createElement("button");
-    btn.className = `context-menu-item ${item.danger ? "danger" : ""}`;
-    btn.textContent = item.label;
-    btn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      hideContextMenu();
-      item.action();
-    });
-    contextMenu.appendChild(btn);
   }
 
-  contextMenu.classList.add("open");
-  const rect = contextMenu.getBoundingClientRect();
-  contextMenu.style.left = `${Math.max(4, Math.min(x, window.innerWidth - rect.width - 8))}px`;
-  contextMenu.style.top = `${Math.max(4, Math.min(y, window.innerHeight - rect.height - 8))}px`;
+  // 同步更新展开状态与排序权重映射
+  const nextExpanded = new Set();
+  for (const p of expandedGroups) {
+    if (p === oldFullPath || p.startsWith(`${oldFullPath}/`)) {
+      nextExpanded.add(newFullPath + p.slice(oldFullPath.length));
+    } else {
+      nextExpanded.add(p);
+    }
+  }
+  expandedGroups = nextExpanded;
+  saveExpandedGroups();
+
+  const nextOrder = {};
+  for (const [k, v] of Object.entries(folderOrderMap)) {
+    if (k === oldFullPath || k.startsWith(`${oldFullPath}/`)) {
+      nextOrder[newFullPath + k.slice(oldFullPath.length)] = v;
+    } else {
+      nextOrder[k] = v;
+    }
+  }
+  folderOrderMap = nextOrder;
+  saveFolderOrder();
 }
 
-// 确保某个路径对应的后端 group 存在（若为虚拟中间目录则自动创建并返回其 group 对象）
+// 当前拖拽载荷状态
+let dragPayload = null;
+
+function clearAllDragClasses() {
+  document
+    .querySelectorAll(".drag-over-inside, .drag-over-before, .drag-over-after, .dragging-item")
+    .forEach((el) => {
+      el.classList.remove("drag-over-inside", "drag-over-before", "drag-over-after", "dragging-item");
+    });
+}
+// 确保某个路径对应的后端 group 存在
 async function ensureGroupByPath(fullPath) {
   const clean = normalizePath(fullPath);
   let existing = state.groups.find((g) => normalizePath(g.name) === clean);
@@ -1100,11 +1143,9 @@ function buildFolderTree(keyword = "") {
   return root;
 }
 
-// 递归渲染多层文件夹与快捷命令
+// 递归渲染多层文件夹与快捷命令（支持拖拽层级与同级排序）
 function renderFolderNodes(childrenMap, container, depth, keyword) {
-  const sortedNodes = [...childrenMap.values()].sort((a, b) =>
-    a.shortName.localeCompare(b.shortName, "zh-CN")
-  );
+  const sortedNodes = [...childrenMap.values()].sort(compareFolders);
 
   for (const node of sortedNodes) {
     const isExpanded = keyword ? true : expandedGroups.has(node.fullPath);
@@ -1115,7 +1156,8 @@ function renderFolderNodes(childrenMap, container, depth, keyword) {
     const headerEl = document.createElement("div");
     headerEl.className = "tree-group-header";
     headerEl.style.paddingLeft = `${8 + depth * 14}px`;
-    headerEl.title = node.fullPath;
+    headerEl.title = `${node.fullPath}\n(拖拽可调整顺序或移入其他文件夹)`;
+    headerEl.draggable = true;
 
     const arrowEl = document.createElement("span");
     arrowEl.className = "tree-arrow";
@@ -1135,7 +1177,136 @@ function renderFolderNodes(childrenMap, container, depth, keyword) {
 
     headerEl.append(arrowEl, folderIcon, nameEl, countEl);
 
-    // 左键点击展开/折叠当前层
+    // --- 文件夹拖拽源事件 ---
+    headerEl.addEventListener("dragstart", (e) => {
+      e.stopPropagation();
+      dragPayload = {
+        type: "folder",
+        fullPath: node.fullPath,
+        shortName: node.shortName,
+      };
+      headerEl.classList.add("dragging-item");
+      e.dataTransfer.effectAllowed = "move";
+    });
+
+    headerEl.addEventListener("dragend", () => {
+      dragPayload = null;
+      clearAllDragClasses();
+    });
+
+    // --- 文件夹作为放置目标（支持上方插入、下方插入、中间移入子级） ---
+    headerEl.addEventListener("dragover", (e) => {
+      if (!dragPayload) return;
+      if (dragPayload.type === "folder" && dragPayload.fullPath === node.fullPath) return;
+
+      e.preventDefault();
+      e.stopPropagation();
+
+      const rect = headerEl.getBoundingClientRect();
+      const offsetY = e.clientY - rect.top;
+      const ratio = offsetY / rect.height;
+
+      headerEl.classList.remove("drag-over-inside", "drag-over-before", "drag-over-after");
+
+      if (dragPayload.type === "command") {
+        // 命令只能拖入文件夹内部
+        headerEl.classList.add("drag-over-inside");
+      } else {
+        // 文件夹：上 25% 排在前面，下 25% 排在后面，中间 50% 移入成为子文件夹
+        if (ratio < 0.25) {
+          headerEl.classList.add("drag-over-before");
+        } else if (ratio > 0.75) {
+          headerEl.classList.add("drag-over-after");
+        } else {
+          headerEl.classList.add("drag-over-inside");
+        }
+      }
+    });
+
+    headerEl.addEventListener("dragleave", () => {
+      headerEl.classList.remove("drag-over-inside", "drag-over-before", "drag-over-after");
+    });
+
+    headerEl.addEventListener("drop", async (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const mode = headerEl.classList.contains("drag-over-before")
+        ? "before"
+        : headerEl.classList.contains("drag-over-after")
+        ? "after"
+        : "inside";
+      clearAllDragClasses();
+
+      // 立即用局部变量缓存拖拽数据，防止 await 期间 dragend 将全局 dragPayload 清空为 null
+      const payload = dragPayload;
+      dragPayload = null;
+      if (!payload) return;
+
+      try {
+        if (payload.type === "command") {
+          const targetGroup = await ensureGroupByPath(node.fullPath);
+          if (payload.command.group_id === targetGroup.id) return;
+
+          await api(`/api/commands/${payload.command.id}`, {
+            method: "PUT",
+            body: {
+              group_id: targetGroup.id,
+              name: payload.command.name,
+              content: payload.command.content,
+              auto_enter: Boolean(payload.command.auto_enter),
+            },
+          });
+          expandedGroups.add(node.fullPath);
+          saveExpandedGroups();
+          await loadGroups();
+          setStatus(`已移动命令“${payload.command.name}”至 ${node.shortName}`);
+        } else if (payload.type === "folder") {
+          if (payload.fullPath === node.fullPath) return;
+
+          if (mode === "inside") {
+            const targetPath = `${node.fullPath}/${payload.shortName}`;
+            await moveOrRenameFolder(payload.fullPath, targetPath);
+            expandedGroups.add(node.fullPath);
+            saveExpandedGroups();
+            await loadGroups();
+            setStatus(`已移入子文件夹：${targetPath}`);
+          } else {
+            const parentParts = node.fullPath.split("/");
+            parentParts.pop();
+            const targetParent = parentParts.join("/");
+            const movedNewPath = targetParent
+              ? `${targetParent}/${payload.shortName}`
+              : payload.shortName;
+
+            if (payload.fullPath !== movedNewPath) {
+              await moveOrRenameFolder(payload.fullPath, movedNewPath);
+            }
+
+            const siblings = [...childrenMap.values()]
+              .sort(compareFolders)
+              .map((n) => n.fullPath)
+              .filter((p) => p !== movedNewPath && p !== payload.fullPath);
+
+            const targetIdx = siblings.indexOf(node.fullPath);
+            const insertIdx = mode === "before" ? targetIdx : targetIdx + 1;
+            siblings.splice(Math.max(0, insertIdx), 0, movedNewPath);
+
+            siblings.forEach((p, idx) => {
+              folderOrderMap[p] = idx * 10;
+            });
+            saveFolderOrder();
+
+            await loadGroups();
+            setStatus(`已调整文件夹顺序：${payload.shortName}`);
+          }
+        }
+      } catch (err) {
+        reportError(err);
+      }
+    });
+
+
+    // 左键点击展开/折叠
     headerEl.addEventListener("click", () => {
       if (expandedGroups.has(node.fullPath)) {
         expandedGroups.delete(node.fullPath);
@@ -1146,7 +1317,7 @@ function renderFolderNodes(childrenMap, container, depth, keyword) {
       renderSidebarTree();
     });
 
-    // 右键点击文件夹：支持新建子文件夹、在此新建命令、重命名/移动、级联删除
+    // 右键菜单
     headerEl.addEventListener("contextmenu", (e) => {
       e.preventDefault();
       e.stopPropagation();
@@ -1216,20 +1387,32 @@ function renderFolderNodes(childrenMap, container, depth, keyword) {
     const childrenEl = document.createElement("div");
     childrenEl.className = "tree-children";
 
-    // 1. 先递归渲染子文件夹
+    // 1. 递归渲染子文件夹
     if (node.children.size > 0) {
       renderFolderNodes(node.children, childrenEl, depth + 1, keyword);
     }
 
-    // 2. 再渲染当前文件夹下的快捷命令
+    // 2. 渲染当前文件夹下的快捷命令（支持拖拽移动所属文件夹）
     for (const cmd of node.commands) {
       const cmdEl = document.createElement("div");
       cmdEl.className = "tree-cmd";
       cmdEl.style.paddingLeft = `${18 + depth * 14}px`;
-      cmdEl.title = `${cmd.name}\n指令：${cmd.content}`;
+      cmdEl.title = `${cmd.name}\n指令：${cmd.content}\n(拖拽可移动到其他文件夹)`;
+      cmdEl.draggable = true;
+
+      cmdEl.addEventListener("dragstart", (e) => {
+        e.stopPropagation();
+        dragPayload = { type: "command", command: cmd };
+        cmdEl.classList.add("dragging-item");
+        e.dataTransfer.effectAllowed = "move";
+      });
+
+      cmdEl.addEventListener("dragend", () => {
+        dragPayload = null;
+        clearAllDragClasses();
+      });
 
       const infoEl = document.createElement("div");
-
       infoEl.className = "tree-cmd-info";
 
       const titleEl = document.createElement("div");
@@ -1284,8 +1467,13 @@ function renderSidebarTree() {
   sidebarTree.replaceChildren();
   const keyword = sidebarSearchInput ? sidebarSearchInput.value.trim().toLowerCase() : "";
 
+  // 首次加载时：仅展开顶级（一级）文件夹，二级及以下子文件夹全部默认折叠
   if (isFirstGroupLoad && state.groups.length > 0) {
-    getAllFolderPaths().forEach((p) => expandedGroups.add(p));
+    getAllFolderPaths().forEach((p) => {
+      if (!p.includes("/")) {
+        expandedGroups.add(p);
+      }
+    });
     isFirstGroupLoad = false;
     saveExpandedGroups();
   }
@@ -1293,6 +1481,38 @@ function renderSidebarTree() {
   const tree = buildFolderTree(keyword);
   renderFolderNodes(tree.children, sidebarTree, 0, keyword);
 }
+
+// 侧边栏空白区域支持接收子文件夹拖出，提升为顶级根文件夹
+if (sidebarTree) {
+  sidebarTree.addEventListener("dragover", (e) => {
+    if (dragPayload && dragPayload.type === "folder" && dragPayload.fullPath.includes("/")) {
+      e.preventDefault();
+    }
+  });
+
+  sidebarTree.addEventListener("drop", async (e) => {
+    if (
+      dragPayload &&
+      dragPayload.type === "folder" &&
+      dragPayload.fullPath.includes("/") &&
+      e.target === sidebarTree
+    ) {
+      e.preventDefault();
+      clearAllDragClasses();
+      try {
+        await moveOrRenameFolder(dragPayload.fullPath, dragPayload.shortName);
+        expandedGroups.add(dragPayload.shortName);
+        saveExpandedGroups();
+        await loadGroups();
+        setStatus(`已将“${dragPayload.shortName}”提升为顶级文件夹`);
+      } catch (err) {
+        reportError(err);
+      }
+    }
+  });
+}
+			
+
 
 function renderGroupBar() {}
 function renderManager() {}
@@ -1464,6 +1684,71 @@ if (sidebarSearchInput) {
   sidebarSearchInput.addEventListener("input", renderSidebarTree);
 }
 
+// ----------------------------
+// 8. 多行编辑器与命令弹窗
+// ----------------------------
+
+function updateLineNumbers() {
+  const editorText = $("#editorText");
+  const lineNumbers = $("#lineNumbers");
+  if (!editorText || !lineNumbers) return;
+  const count = editorText.value.split("\n").length;
+  lineNumbers.textContent = Array.from({ length: count }, (_, i) => String(i + 1)).join("\n");
+}
+
+function openEditor() {
+  const editorGroup = $("#editorGroup");
+  if (editorGroup) {
+    fillGroupSelect(editorGroup, editorGroup.value || null);
+  }
+  updateLineNumbers();
+  showDialog($("#editorDialog"));
+  if ($("#editorText")) {
+    $("#editorText").focus();
+  }
+}
+
+if ($("#editorButton")) {
+  $("#editorButton").addEventListener("click", openEditor);
+}
+
+if ($("#editorText")) {
+  $("#editorText").addEventListener("input", updateLineNumbers);
+  $("#editorText").addEventListener("scroll", () => {
+    if ($("#lineNumbers")) {
+      $("#lineNumbers").scrollTop = $("#editorText").scrollTop;
+    }
+  });
+}
+
+if ($("#sendEditorButton")) {
+  $("#sendEditorButton").addEventListener("click", () => {
+    const content = $("#editorText").value;
+    if (!content.trim()) return;
+    closeDialog("editorDialog");
+    sendCommand(content, true);
+  });
+}
+
+if ($("#saveEditorCommandButton")) {
+  $("#saveEditorCommandButton").addEventListener("click", () => {
+    const content = $("#editorText").value;
+    if (!content.trim()) {
+      alert("命令内容不能为空");
+      return;
+    }
+    if (!state.groups.length) {
+      alert("请先创建分组");
+      return;
+    }
+    openCommandDialog({
+      group_id: Number($("#editorGroup").value),
+      name: "",
+      content,
+      auto_enter: true,
+    });
+  });
+}
 
 
 

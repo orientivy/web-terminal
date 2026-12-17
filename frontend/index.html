@@ -724,6 +724,32 @@
       border-color: var(--accent);
       color: var(--accent);
     }
+	    /* 拖拽视觉指示器 */
+    .tree-group-header[draggable="true"],
+    .tree-cmd[draggable="true"] {
+      cursor: pointer;
+    }
+
+    .dragging-item {
+      opacity: 0.45;
+    }
+
+    /* 放入文件夹内部高亮 */
+    .tree-group-header.drag-over-inside {
+      background: rgba(53, 116, 240, 0.25) !important;
+      outline: 1px dashed var(--accent);
+    }
+
+    /* 插入到文件夹上方指示线 */
+    .tree-group-header.drag-over-before {
+      box-shadow: 0 -2px 0 0 var(--accent);
+    }
+
+    /* 插入到文件夹下方指示线 */
+    .tree-group-header.drag-over-after {
+      box-shadow: 0 2px 0 0 var(--accent);
+    }
+
   </style>
 </head>
 <body>
