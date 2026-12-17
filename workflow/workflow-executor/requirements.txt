@@ -1,0 +1,10 @@
+fastapi
+uvicorn
+jinja2
+openai
+httpx
+sqlalchemy
+pymysql
+pandas
+openpyxl
+python-multipart

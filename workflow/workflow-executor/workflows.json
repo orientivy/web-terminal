@@ -1,0 +1,99 @@
+[
+  {
+    "id": "wf_full_pipeline",
+    "name": "API 采集 -> AI 分析 -> MySQL 入库与 Excel 导出全链路流",
+    "steps": [
+      {
+        "uid": "node_http_fetch",
+        "title": "1. 拉取公开待办数据 (HTTP GET)",
+        "inputs": [
+          {
+            "name": "limit",
+            "label": "拉取数据条数上限",
+            "type": "text",
+            "default": "5"
+          }
+        ],
+        "template": "",
+        "action": {
+          "type": "http",
+          "config": {
+            "method": "GET",
+            "url": "https://typicode.com{{ limit }}",
+            "headers": "{\"Accept\": \"application/json\"}"
+          }
+        }
+      },
+      {
+        "uid": "node_py_clean",
+        "title": "2. Python 数据清洗与字段提取",
+        "inputs": [
+          {
+            "name": "filter_status",
+            "label": "任务完成状态过滤",
+            "type": "select",
+            "options": ["全部", "仅未完成", "仅已完成"],
+            "default": "全部"
+          }
+        ],
+        "template": "import json\n\nraw_data = json.loads('''{{ node_http_fetch.output }}''')\nmode = '{{ filter_status }}'\n\ncleaned = []\nfor item in raw_data:\n    if mode == '仅未完成' and item['completed']:\n        continue\n    if mode == '仅已完成' and not item['completed']:\n        continue\n    cleaned.append({\n        'task_id': item['id'],\n        'title': item['title'],\n        'status': '已完成' if item['completed'] else '待处理'\n    })\n\nprint(f'清洗完成，共保留 {len(cleaned)} 条有效记录')\nresult = cleaned",
+        "action": {
+          "type": "python",
+          "config": {}
+        }
+      },
+      {
+        "uid": "node_llm_tag",
+        "title": "3. AI 翻译并生成优先级建议 (LLM)",
+        "inputs": [
+          {
+            "name": "role_desc",
+            "label": "AI 评估视角",
+            "type": "text",
+            "default": "资深项目经理"
+          }
+        ],
+        "template": "你是一位{{ role_desc }}。请阅读以下 JSON 格式的任务列表，将 title 翻译为中文，并新增一个 priority（高/中/低）字段。\n要求：**仅输出合法的 JSON 数组，不要包含 ```json 标记或任何多余解释**。\n\n原始数据：\n{{ node_py_clean.output }}",
+        "action": {
+          "type": "llm",
+          "config": {
+            "base_url": "https://deepseek.com",
+            "model": "deepseek-chat",
+            "api_key": ""
+          }
+        }
+      },
+      {
+        "uid": "node_mysql_save",
+        "title": "4. 写入 MySQL 数据库 (可选)",
+        "inputs": [
+          {
+            "name": "table_name",
+            "label": "目标数据表名",
+            "type": "text",
+            "default": "ai_analyzed_tasks"
+          }
+        ],
+        "template": "{% set rows = node_llm_tag.output | from_json %}\nCREATE TABLE IF NOT EXISTS {{ table_name }} (\n    task_id INT PRIMARY KEY,\n    title VARCHAR(255),\n    status VARCHAR(32),\n    priority VARCHAR(16)\n);\nINSERT INTO {{ table_name }} (task_id, title, status, priority) VALUES\n{% for r in rows %}\n({{ r.task_id }}, '{{ r.title | replace(\"'\", \"''\") }}', '{{ r.status }}', '{{ r.priority }}'){{ \",\" if not loop.last else \";\" }}\n{% endfor %}",
+        "action": {
+          "type": "mysql",
+          "config": {
+            "db_url": "mysql+pymysql://root:123456@127.0.0.1:3306/test_db"
+          }
+        }
+      },
+      {
+        "uid": "node_excel_export",
+        "title": "5. 导出分析结果至 Excel 报表",
+        "inputs": [],
+        "template": "{{ node_llm_tag.output }}",
+        "action": {
+          "type": "excel",
+          "config": {
+            "filename": "ai_tasks_report.xlsx"
+          }
+        }
+      }
+    ]
+  }
+]

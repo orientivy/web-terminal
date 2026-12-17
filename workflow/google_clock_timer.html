@@ -1,0 +1,1166 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Google 时钟 - 网页版计时器与秒表</title>
+<style>
+  :root {
+    --bg: #121316;
+    --surface: #1e2025;
+    --surface-variant: #2a2d35;
+    --surface-hover: #353944;
+    --primary: #a8c7fa;
+    --on-primary: #062e6f;
+    --primary-container: #0842a0;
+    --on-primary-container: #d3e3fd;
+    --secondary-container: #33445e;
+    --on-secondary-container: #d3e3fd;
+    --text: #e3e2e6;
+    --text-muted: #9aa0a6;
+    --outline: #44474e;
+    --danger: #f2b8b5;
+    --on-danger: #601410;
+    --ring-track: #2a2d35;
+    --shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+
+  [data-theme="light"] {
+    --bg: #f8f9fa;
+    --surface: #ffffff;
+    --surface-variant: #eef1f6;
+    --surface-hover: #e1e6ef;
+    --primary: #0b57d0;
+    --on-primary: #ffffff;
+    --primary-container: #d3e3fd;
+    --on-primary-container: #041e49;
+    --secondary-container: #c2e7ff;
+    --on-secondary-container: #001d35;
+    --text: #1f1f1f;
+    --text-muted: #5f6368;
+    --outline: #c4c7c5;
+    --danger: #b3261e;
+    --on-danger: #ffffff;
+    --ring-track: #e1e5ec;
+    --shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
+  }
+
+  [data-theme="amoled"] {
+    --bg: #000000;
+    --surface: #111214;
+    --surface-variant: #1c1e22;
+    --surface-hover: #282b30;
+    --primary: #8ab4f8;
+    --on-primary: #002855;
+    --primary-container: #063970;
+    --on-primary-container: #d2e3fc;
+    --secondary-container: #203047;
+    --on-secondary-container: #d2e3fc;
+    --text: #f1f3f4;
+    --text-muted: #80868b;
+    --outline: #3c4043;
+    --danger: #f28b82;
+    --on-danger: #5c100c;
+    --ring-track: #1c1e22;
+    --shadow: 0 8px 24px rgba(0, 0, 0, 0.7);
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    user-select: none;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    transition: background 0.25s ease, color 0.25s ease;
+  }
+
+  /* 顶部导航栏 */
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 24px;
+    border-bottom: 1px solid var(--outline);
+    background: var(--surface);
+    position: sticky;
+    top: 0;
+    z-index: 20;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 1.15rem;
+    font-weight: 600;
+    letter-spacing: 0.3px;
+  }
+
+  .brand-dot {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--primary);
+    display: inline-block;
+  }
+
+  .tabs {
+    display: flex;
+    background: var(--surface-variant);
+    padding: 4px;
+    border-radius: 999px;
+    gap: 4px;
+  }
+
+  .tab-btn {
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    padding: 8px 22px;
+    border-radius: 999px;
+    font-size: 0.95rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s ease;
+  }
+
+  .tab-btn.active {
+    background: var(--primary-container);
+    color: var(--on-primary-container);
+  }
+
+  .header-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .icon-btn {
+    border: 1px solid var(--outline);
+    background: var(--surface-variant);
+    color: var(--text);
+    padding: 8px 14px;
+    border-radius: 999px;
+    font-size: 0.85rem;
+    font-weight: 500;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    transition: background 0.2s;
+  }
+
+  .icon-btn:hover {
+    background: var(--surface-hover);
+  }
+
+  /* 主体区域 */
+  main {
+    flex: 1;
+    max-width: 1080px;
+    width: 100%;
+    margin: 0 auto;
+    padding: 24px 20px 80px;
+  }
+
+  .view-section {
+    display: none;
+  }
+
+  .view-section.active {
+    display: block;
+  }
+
+  /* 预设与音频工具栏 */
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    background: var(--surface);
+    padding: 14px 18px;
+    border-radius: 20px;
+    margin-bottom: 24px;
+    box-shadow: var(--shadow);
+  }
+
+  .presets-group {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .preset-chip {
+    border: 1px solid var(--outline);
+    background: var(--surface-variant);
+    color: var(--text);
+    padding: 7px 14px;
+    border-radius: 999px;
+    font-size: 0.85rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.18s;
+  }
+
+  .preset-chip:hover {
+    background: var(--primary-container);
+    color: var(--on-primary-container);
+    border-color: var(--primary);
+  }
+
+  .audio-controls {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  select, input[type="text"] {
+    background: var(--surface-variant);
+    color: var(--text);
+    border: 1px solid var(--outline);
+    border-radius: 12px;
+    padding: 7px 12px;
+    font-size: 0.85rem;
+    outline: none;
+  }
+
+  /* 数字键盘输入区 (新建计时器) */
+  .keypad-panel {
+    max-width: 400px;
+    margin: 0 auto;
+    background: var(--surface);
+    border-radius: 28px;
+    padding: 28px 24px;
+    box-shadow: var(--shadow);
+    text-align: center;
+  }
+
+  .label-input-wrap {
+    margin-bottom: 16px;
+  }
+
+  .label-input-wrap input {
+    width: 100%;
+    text-align: center;
+    font-size: 0.95rem;
+    padding: 9px 14px;
+    border-radius: 999px;
+  }
+
+  .digits-display {
+    font-family: var(--font-mono);
+    font-size: 2.6rem;
+    font-weight: 700;
+    letter-spacing: 2px;
+    margin: 12px 0 24px;
+    color: var(--text);
+    display: flex;
+    justify-content: center;
+    align-items: baseline;
+    gap: 6px;
+  }
+
+  .digits-display span.unit {
+    font-size: 1rem;
+    color: var(--text-muted);
+    font-family: var(--font-sans);
+    margin-right: 6px;
+  }
+
+  .digits-display.has-value {
+    color: var(--primary);
+  }
+
+  .keypad-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 12px;
+    margin-bottom: 24px;
+  }
+
+  .key-btn {
+    height: 64px;
+    border-radius: 999px;
+    border: none;
+    background: var(--surface-variant);
+    color: var(--text);
+    font-size: 1.5rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 0.15s, transform 0.08s;
+  }
+
+  .key-btn:hover {
+    background: var(--surface-hover);
+  }
+
+  .key-btn:active {
+    transform: scale(0.95);
+  }
+
+  .key-btn.action-key {
+    font-size: 1.1rem;
+    color: var(--primary);
+  }
+
+  .keypad-footer {
+    display: flex;
+    justify-content: center;
+    gap: 14px;
+  }
+
+  .fab-primary {
+    background: var(--primary);
+    color: var(--on-primary);
+    border: none;
+    padding: 14px 36px;
+    border-radius: 999px;
+    font-size: 1.05rem;
+    font-weight: 600;
+    cursor: pointer;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+    transition: transform 0.15s, opacity 0.15s;
+  }
+
+  .fab-primary:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+
+  .fab-primary:not(:disabled):hover {
+    transform: translateY(-1px);
+  }
+
+  /* 多计时器网格 */
+  .timers-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+    gap: 20px;
+  }
+
+  .timer-card {
+    background: var(--surface);
+    border-radius: 28px;
+    padding: 22px;
+    box-shadow: var(--shadow);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    position: relative;
+    border: 2px solid transparent;
+    transition: border-color 0.25s, transform 0.2s;
+  }
+
+  .timer-card.ringing {
+    border-color: var(--danger);
+    animation: pulseCard 1s infinite alternate;
+  }
+
+  @keyframes pulseCard {
+    from { box-shadow: 0 0 0 0 rgba(242, 184, 181, 0.4); }
+    to { box-shadow: 0 0 24px 6px rgba(242, 184, 181, 0.25); }
+  }
+
+  .card-top {
+    width: 100%;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 10px;
+  }
+
+  .timer-label-edit {
+    background: transparent;
+    border: none;
+    color: var(--text);
+    font-size: 1.05rem;
+    font-weight: 600;
+    padding: 4px 8px;
+    border-radius: 8px;
+    max-width: 200px;
+  }
+
+  .timer-label-edit:hover, .timer-label-edit:focus {
+    background: var(--surface-variant);
+  }
+
+  .delete-btn {
+    border: none;
+    background: var(--surface-variant);
+    color: var(--text-muted);
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    cursor: pointer;
+    font-size: 1rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .delete-btn:hover {
+    background: var(--danger);
+    color: var(--on-danger);
+  }
+
+  /* SVG 大圆环 */
+  .ring-container {
+    position: relative;
+    width: 220px;
+    height: 220px;
+    margin: 8px 0 18px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .ring-svg {
+    transform: rotate(-90deg);
+    width: 220px;
+    height: 220px;
+  }
+
+  .ring-track {
+    fill: none;
+    stroke: var(--ring-track);
+    stroke-width: 8;
+  }
+
+  .ring-progress {
+    fill: none;
+    stroke: var(--primary);
+    stroke-width: 8;
+    stroke-linecap: round;
+    transition: stroke-dashoffset 0.1s linear, stroke 0.25s;
+  }
+
+  .timer-card.ringing .ring-progress {
+    stroke: var(--danger);
+  }
+
+  .ring-center {
+    position: absolute;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+  }
+
+  .time-readout {
+    font-family: var(--font-mono);
+    font-size: 2.35rem;
+    font-weight: 700;
+    letter-spacing: 1px;
+  }
+
+  .timer-card.ringing .time-readout {
+    color: var(--danger);
+  }
+
+  .sub-readout {
+    font-size: 0.8rem;
+    color: var(--text-muted);
+    margin-top: 4px;
+  }
+
+  .card-controls {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    justify-content: center;
+  }
+
+  .pill-btn {
+    border: none;
+    background: var(--secondary-container);
+    color: var(--on-secondary-container);
+    padding: 10px 18px;
+    border-radius: 999px;
+    font-size: 0.9rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: opacity 0.15s;
+  }
+
+  .pill-btn:hover {
+    opacity: 0.88;
+  }
+
+  .circle-play-btn {
+    width: 52px;
+    height: 52px;
+    border-radius: 50%;
+    border: none;
+    background: var(--primary);
+    color: var(--on-primary);
+    font-size: 1.2rem;
+    font-weight: 700;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .timer-card.ringing .circle-play-btn {
+    background: var(--danger);
+    color: var(--on-danger);
+    width: auto;
+    padding: 0 22px;
+    border-radius: 999px;
+    font-size: 0.95rem;
+  }
+
+  .add-timer-bar {
+    display: flex;
+    justify-content: center;
+    margin-top: 28px;
+  }
+
+  /* 秒表区域 */
+  .stopwatch-card {
+    max-width: 480px;
+    margin: 0 auto;
+    background: var(--surface);
+    border-radius: 28px;
+    padding: 32px 24px;
+    box-shadow: var(--shadow);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  .sw-ring {
+    width: 250px;
+    height: 250px;
+    border-radius: 50%;
+    border: 8px solid var(--ring-track);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: 24px;
+    position: relative;
+  }
+
+  .sw-ring.running {
+    border-color: var(--primary);
+  }
+
+  .sw-main-time {
+    font-family: var(--font-mono);
+    font-size: 2.6rem;
+    font-weight: 700;
+  }
+
+  .sw-ms {
+    font-family: var(--font-mono);
+    font-size: 1.35rem;
+    color: var(--primary);
+    margin-top: 2px;
+  }
+
+  .laps-list {
+    width: 100%;
+    max-height: 240px;
+    overflow-y: auto;
+    margin-top: 22px;
+    border-top: 1px solid var(--outline);
+    padding-top: 10px;
+  }
+
+  .lap-row {
+    display: flex;
+    justify-content: space-between;
+    padding: 8px 12px;
+    font-family: var(--font-mono);
+    font-size: 0.9rem;
+    border-bottom: 1px solid var(--surface-variant);
+  }
+
+  /* 全屏专注模式 */
+  body.focus-mode header,
+  body.focus-mode .toolbar,
+  body.focus-mode .add-timer-bar {
+    display: none !important;
+  }
+
+  body.focus-mode main {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    padding: 20px;
+  }
+
+  .exit-focus-btn {
+    display: none;
+    position: fixed;
+    top: 20px;
+    right: 20px;
+    z-index: 50;
+  }
+
+  body.focus-mode .exit-focus-btn {
+    display: flex;
+  }
+</style>
+</head>
+<body>
+
+<button class="icon-btn exit-focus-btn" id="exitFocusBtn">退出专注模式</button>
+
+<header>
+  <div class="brand">
+    <span class="brand-dot"></span>
+    <span>Google 时钟</span>
+  </div>
+
+  <div class="tabs">
+    <button class="tab-btn active" data-tab="timerView">计时器</button>
+    <button class="tab-btn" data-tab="stopwatchView">秒表</button>
+  </div>
+
+  <div class="header-actions">
+    <button class="icon-btn" id="themeToggleBtn" title="切换浅色 / 深色 / AMOLED 纯黑模式">主题: 深色</button>
+    <button class="icon-btn" id="focusToggleBtn" title="隐藏导航进入极简专注模式">专注模式</button>
+  </div>
+</header>
+
+<main>
+  <!-- 计时器视图 -->
+  <section id="timerView" class="view-section active">
+    <div class="toolbar">
+      <div class="presets-group" id="presetsContainer">
+        <span style="font-size:0.85rem;color:var(--text-muted);margin-right:4px;">快捷预设:</span>
+        <button class="preset-chip" data-sec="1500" data-label="番茄专注">🍅 番茄专注 25:00</button>
+        <button class="preset-chip" data-sec="300" data-label="短休放松">☕ 短休 05:00</button>
+        <button class="preset-chip" data-sec="180" data-label="泡面计时">🍜 泡面 03:00</button>
+        <button class="preset-chip" data-sec="480" data-label="水煮蛋">🥚 煮蛋 08:00</button>
+        <button class="preset-chip" data-sec="60" data-label="平板支撑">💪 运动 01:00</button>
+      </div>
+
+      <div class="audio-controls">
+        <select id="soundSelect" title="选择提示音类型">
+          <option value="chime">🔔 柔和风铃 (渐强)</option>
+          <option value="digital">⏰ 经典电子蜂鸣</option>
+          <option value="radar">📡 雷达脉冲提示</option>
+          <option value="mute">🔇 静音视觉提醒</option>
+        </select>
+        <button class="icon-btn" id="testSoundBtn">试听提示音</button>
+      </div>
+    </div>
+
+    <!-- 新建计时器数字键盘 -->
+    <div id="keypadContainer" class="keypad-panel">
+      <div class="label-input-wrap">
+        <input type="text" id="newTimerLabel" placeholder="输入计时器标签（例如：学习、煮咖啡）" maxlength="20" />
+      </div>
+
+      <div class="digits-display" id="digitsDisplay">
+        <span>00</span><span class="unit">时</span>
+        <span>00</span><span class="unit">分</span>
+        <span>00</span><span class="unit">秒</span>
+      </div>
+
+      <div class="keypad-grid">
+        <button class="key-btn" data-num="1">1</button>
+        <button class="key-btn" data-num="2">2</button>
+        <button class="key-btn" data-num="3">3</button>
+        <button class="key-btn" data-num="4">4</button>
+        <button class="key-btn" data-num="5">5</button>
+        <button class="key-btn" data-num="6">6</button>
+        <button class="key-btn" data-num="7">7</button>
+        <button class="key-btn" data-num="8">8</button>
+        <button class="key-btn" data-num="9">9</button>
+        <button class="key-btn action-key" id="clearDigitsBtn">清空</button>
+        <button class="key-btn" data-num="0">0</button>
+        <button class="key-btn action-key" id="backspaceBtn">⌫</button>
+      </div>
+
+      <div class="keypad-footer">
+        <button class="icon-btn" id="cancelKeypadBtn" style="display:none;">返回列表</button>
+        <button class="fab-primary" id="startNewTimerBtn" disabled>▶ 开始计时</button>
+      </div>
+    </div>
+
+    <!-- 运行中的多计时器列表 -->
+    <div id="activeTimersWrapper" style="display:none;">
+      <div class="timers-grid" id="timersGrid"></div>
+      <div class="add-timer-bar">
+        <button class="fab-primary" id="showKeypadBtn">+ 添加计时器</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 秒表视图 -->
+  <section id="stopwatchView" class="view-section">
+    <div class="stopwatch-card">
+      <div class="sw-ring" id="swRing">
+        <div class="sw-main-time" id="swMainTime">00:00</div>
+        <div class="sw-ms" id="swMs">.00</div>
+      </div>
+
+      <div class="card-controls">
+        <button class="pill-btn" id="swLapResetBtn" disabled>计次</button>
+        <button class="circle-play-btn" id="swStartPauseBtn">▶</button>
+      </div>
+
+      <div class="laps-list" id="lapsList"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+(() => {
+  /* ================= 音频提示引擎 (Web Audio API 零外部依赖) ================= */
+  let audioCtx = null;
+  let alarmInterval = null;
+
+  function ensureAudioCtx() {
+    if (!audioCtx) {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      audioCtx = new Ctx();
+    }
+    if (audioCtx.state === 'suspended') {
+      audioCtx.resume();
+    }
+  }
+
+  function playToneOnce(type, step = 0) {
+    if (type === 'mute') return;
+    ensureAudioCtx();
+    const now = audioCtx.currentTime;
+    const gainScale = Math.min(1, 0.35 + step * 0.15); // 渐强效果
+
+    if (type === 'chime') {
+      const notes = [523.25, 659.25, 783.99, 1046.5];
+      notes.forEach((freq, idx) => {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now + idx * 0.14);
+        gain.gain.setValueAtTime(0.001, now + idx * 0.14);
+        gain.gain.exponentialRampToValueAtTime(0.22 * gainScale, now + idx * 0.14 + 0.04);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.14 + 0.7);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(now + idx * 0.14);
+        osc.stop(now + idx * 0.14 + 0.75);
+      });
+    } else if (type === 'digital') {
+      for (let i = 0; i < 4; i++) {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(880, now + i * 0.16);
+        gain.gain.setValueAtTime(0.12 * gainScale, now + i * 0.16);
+        gain.gain.setValueAtTime(0.0001, now + i * 0.16 + 0.08);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(now + i * 0.16);
+        osc.stop(now + i * 0.16 + 0.09);
+      }
+    } else if (type === 'radar') {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(620, now);
+      osc.frequency.exponentialRampToValueAtTime(980, now + 0.35);
+      gain.gain.setValueAtTime(0.25 * gainScale, now);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.45);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + 0.46);
+    }
+  }
+
+  function updateAlarmState() {
+    const anyRinging = timers.some(t => t.ringing);
+    const soundType = document.getElementById('soundSelect').value;
+    if (anyRinging && !alarmInterval) {
+      let step = 0;
+      playToneOnce(soundType, step++);
+      alarmInterval = setInterval(() => {
+        playToneOnce(document.getElementById('soundSelect').value, step++);
+      }, 1500);
+    } else if (!anyRinging && alarmInterval) {
+      clearInterval(alarmInterval);
+      alarmInterval = null;
+    }
+  }
+
+  document.getElementById('testSoundBtn').addEventListener('click', () => {
+    const soundType = document.getElementById('soundSelect').value;
+    if (soundType === 'mute') {
+      alert('当前已选择“静音视觉提醒”模式。');
+      return;
+    }
+    playToneOnce(soundType, 2);
+  });
+
+  /* ================= 主题与专注模式切换 ================= */
+  const themes = [
+    { id: 'dark', name: '主题: 深色' },
+    { id: 'light', name: '主题: 浅色' },
+    { id: 'amoled', name: '主题: 纯黑' }
+  ];
+  let themeIdx = 0;
+  const themeBtn = document.getElementById('themeToggleBtn');
+
+  themeBtn.addEventListener('click', () => {
+    themeIdx = (themeIdx + 1) % themes.length;
+    document.documentElement.setAttribute('data-theme', themes[themeIdx].id);
+    themeBtn.textContent = themes[themeIdx].name;
+  });
+
+  document.getElementById('focusToggleBtn').addEventListener('click', () => {
+    document.body.classList.add('focus-mode');
+  });
+  document.getElementById('exitFocusBtn').addEventListener('click', () => {
+    document.body.classList.remove('focus-mode');
+  });
+
+  /* ================= 顶部标签切换 ================= */
+  document.querySelectorAll('.tab-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('.view-section').forEach(v => v.classList.remove('active'));
+      btn.classList.add('active');
+      document.getElementById(btn.dataset.tab).classList.add('active');
+    });
+  });
+
+  /* ================= 数字键盘输入逻辑 ================= */
+  let rawDigits = ''; // 最多6位 HHMMSS
+  const digitsDisplay = document.getElementById('digitsDisplay');
+  const startNewTimerBtn = document.getElementById('startNewTimerBtn');
+  const newTimerLabel = document.getElementById('newTimerLabel');
+
+  function renderDigits() {
+    const padded = rawDigits.padStart(6, '0');
+    const hh = padded.slice(0, 2);
+    const mm = padded.slice(2, 4);
+    const ss = padded.slice(4, 6);
+    digitsDisplay.innerHTML = `
+      <span>${hh}</span><span class="unit">时</span>
+      <span>${mm}</span><span class="unit">分</span>
+      <span>${ss}</span><span class="unit">秒</span>
+    `;
+    const totalSec = parseInt(hh, 10) * 3600 + parseInt(mm, 10) * 60 + parseInt(ss, 10);
+    if (totalSec > 0) {
+      digitsDisplay.classList.add('has-value');
+      startNewTimerBtn.disabled = false;
+    } else {
+      digitsDisplay.classList.remove('has-value');
+      startNewTimerBtn.disabled = true;
+    }
+    return totalSec;
+  }
+
+  document.querySelectorAll('.key-btn[data-num]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      if (rawDigits.length >= 6) return;
+      if (rawDigits === '' && btn.dataset.num === '0') return;
+      rawDigits += btn.dataset.num;
+      renderDigits();
+    });
+  });
+
+  document.getElementById('backspaceBtn').addEventListener('click', () => {
+    rawDigits = rawDigits.slice(0, -1);
+    renderDigits();
+  });
+
+  document.getElementById('clearDigitsBtn').addEventListener('click', () => {
+    rawDigits = '';
+    renderDigits();
+  });
+
+  /* ================= 多计时器核心管理 ================= */
+  let timers = [];
+  let timerIdCounter = 1;
+  const CIRCUMFERENCE = 2 * Math.PI * 98;
+
+  const keypadContainer = document.getElementById('keypadContainer');
+  const activeTimersWrapper = document.getElementById('activeTimersWrapper');
+  const timersGrid = document.getElementById('timersGrid');
+  const cancelKeypadBtn = document.getElementById('cancelKeypadBtn');
+
+  function formatDuration(ms) {
+    const isNeg = ms < 0;
+    const absSec = Math.ceil(Math.abs(ms) / 1000);
+    const h = Math.floor(absSec / 3600);
+    const m = Math.floor((absSec % 3600) / 60);
+    const s = absSec % 60;
+    const prefix = isNeg ? '-' : '';
+    if (h > 0) {
+      return `${prefix}${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    }
+    return `${prefix}${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  }
+
+  function createTimer(totalSeconds, labelText = '') {
+    ensureAudioCtx();
+    const id = timerIdCounter++;
+    const durationMs = totalSeconds * 1000;
+    const timer = {
+      id,
+      label: labelText.trim() || `计时器 ${id}`,
+      totalMs: durationMs,
+      remainingMs: durationMs,
+      running: true,
+      ringing: false,
+      lastTick: performance.now()
+    };
+    timers.push(timer);
+    showTimersView();
+    renderTimersDOM();
+  }
+
+  function showTimersView() {
+    keypadContainer.style.display = 'none';
+    activeTimersWrapper.style.display = 'block';
+  }
+
+  function showKeypadView() {
+    rawDigits = '';
+    newTimerLabel.value = '';
+    renderDigits();
+    keypadContainer.style.display = 'block';
+    activeTimersWrapper.style.display = 'none';
+    cancelKeypadBtn.style.display = timers.length > 0 ? 'inline-flex' : 'none';
+  }
+
+  startNewTimerBtn.addEventListener('click', () => {
+    const sec = renderDigits();
+    if (sec > 0) {
+      createTimer(sec, newTimerLabel.value);
+    }
+  });
+
+  document.getElementById('showKeypadBtn').addEventListener('click', showKeypadView);
+  cancelKeypadBtn.addEventListener('click', showTimersView);
+
+  // 预设标签点击即刻启动
+  document.querySelectorAll('.preset-chip').forEach(chip => {
+    chip.addEventListener('click', () => {
+      const sec = parseInt(chip.dataset.sec, 10);
+      const label = chip.dataset.label;
+      createTimer(sec, label);
+    });
+  });
+
+  function renderTimersDOM() {
+    if (timers.length === 0) {
+      showKeypadView();
+      updateAlarmState();
+      return;
+    }
+
+    timersGrid.innerHTML = '';
+    timers.forEach(t => {
+      const card = document.createElement('div');
+      card.className = 'timer-card' + (t.ringing ? ' ringing' : '');
+      card.id = `timer-card-${t.id}`;
+
+      const ratio = t.ringing ? 0 : Math.max(0, Math.min(1, t.remainingMs / t.totalMs));
+      const offset = CIRCUMFERENCE * (1 - ratio);
+
+      card.innerHTML = `
+        <div class="card-top">
+          <input class="timer-label-edit" type="text" value="${t.label.replace(/"/g, '&quot;')}" data-id="${t.id}" />
+          <button class="delete-btn" data-action="delete" data-id="${t.id}" title="删除计时器">✕</button>
+        </div>
+
+        <div class="ring-container">
+          <svg class="ring-svg" viewBox="0 0 220 220">
+            <circle class="ring-track" cx="110" cy="110" r="98"></circle>
+            <circle class="ring-progress" id="ring-prog-${t.id}" cx="110" cy="110" r="98"
+              stroke-dasharray="${CIRCUMFERENCE}" stroke-dashoffset="${offset}"></circle>
+          </svg>
+          <div class="ring-center">
+            <div class="time-readout" id="readout-${t.id}">${formatDuration(t.remainingMs)}</div>
+            <div class="sub-readout">总时长 ${formatDuration(t.totalMs)}</div>
+          </div>
+        </div>
+
+        <div class="card-controls">
+          <button class="pill-btn" data-action="add1m" data-id="${t.id}">+1:00</button>
+          <button class="circle-play-btn" data-action="toggle" data-id="${t.id}">
+            ${t.ringing ? '停止响铃' : (t.running ? '❚❚' : '▶')}
+          </button>
+          <button class="pill-btn" data-action="reset" data-id="${t.id}">重置</button>
+        </div>
+      `;
+      timersGrid.appendChild(card);
+    });
+  }
+
+  timersGrid.addEventListener('change', (e) => {
+    if (e.target.classList.contains('timer-label-edit')) {
+      const id = Number(e.target.dataset.id);
+      const t = timers.find(item => item.id === id);
+      if (t) t.label = e.target.value.trim() || `计时器 ${id}`;
+    }
+  });
+
+  timersGrid.addEventListener('click', (e) => {
+    const btn = e.target.closest('button');
+    if (!btn) return;
+    const id = Number(btn.dataset.id);
+    const action = btn.dataset.action;
+    const t = timers.find(item => item.id === id);
+    if (!t) return;
+
+    if (action === 'delete') {
+      timers = timers.filter(item => item.id !== id);
+      updateAlarmState();
+      renderTimersDOM();
+    } else if (action === 'add1m') {
+      t.totalMs += 60000;
+      if (t.ringing) {
+        t.ringing = false;
+        t.remainingMs = 60000;
+        t.running = true;
+        t.lastTick = performance.now();
+        updateAlarmState();
+      } else {
+        t.remainingMs += 60000;
+      }
+      renderTimersDOM();
+    } else if (action === 'toggle') {
+      if (t.ringing) {
+        t.ringing = false;
+        t.running = false;
+        t.remainingMs = t.totalMs;
+        updateAlarmState();
+      } else {
+        t.running = !t.running;
+        t.lastTick = performance.now();
+      }
+      renderTimersDOM();
+    } else if (action === 'reset') {
+      t.ringing = false;
+      t.running = false;
+      t.remainingMs = t.totalMs;
+      updateAlarmState();
+      renderTimersDOM();
+    }
+  });
+
+  /* ================= 秒表逻辑 ================= */
+  let swRunning = false;
+  let swElapsedMs = 0;
+  let swLastTick = 0;
+  let laps = [];
+
+  const swMainTime = document.getElementById('swMainTime');
+  const swMs = document.getElementById('swMs');
+  const swRing = document.getElementById('swRing');
+  const swStartPauseBtn = document.getElementById('swStartPauseBtn');
+  const swLapResetBtn = document.getElementById('swLapResetBtn');
+  const lapsList = document.getElementById('lapsList');
+
+  function updateStopwatchUI() {
+    const totalSec = Math.floor(swElapsedMs / 1000);
+    const m = Math.floor(totalSec / 60);
+    const s = totalSec % 60;
+    const cs = Math.floor((swElapsedMs % 1000) / 10);
+    swMainTime.textContent = `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    swMs.textContent = `.${String(cs).padStart(2, '0')}`;
+  }
+
+  swStartPauseBtn.addEventListener('click', () => {
+    swRunning = !swRunning;
+    if (swRunning) {
+      swLastTick = performance.now();
+      swStartPauseBtn.textContent = '❚❚';
+      swRing.classList.add('running');
+      swLapResetBtn.disabled = false;
+      swLapResetBtn.textContent = '计次';
+    } else {
+      swStartPauseBtn.textContent = '▶';
+      swRing.classList.remove('running');
+      swLapResetBtn.textContent = '重置';
+    }
+  });
+
+  swLapResetBtn.addEventListener('click', () => {
+    if (swRunning) {
+      laps.unshift(swElapsedMs);
+      lapsList.innerHTML = laps.map((ms, idx) => {
+        const num = laps.length - idx;
+        const totalSec = Math.floor(ms / 1000);
+        const m = String(Math.floor(totalSec / 60)).padStart(2, '0');
+        const s = String(totalSec % 60).padStart(2, '0');
+        const cs = String(Math.floor((ms % 1000) / 10)).padStart(2, '0');
+        return `<div class="lap-row"><span># ${String(num).padStart(2, '0')}</span><span>${m}:${s}.${cs}</span></div>`;
+      }).join('');
+    } else {
+      swElapsedMs = 0;
+      laps = [];
+      lapsList.innerHTML = '';
+      swLapResetBtn.disabled = true;
+      swLapResetBtn.textContent = '计次';
+      updateStopwatchUI();
+    }
+  });
+
+  /* ================= 全局高精度动画帧循环 ================= */
+  function tick(now) {
+    let needFullRender = false;
+    timers.forEach(t => {
+      if (!t.running) return;
+      const dt = now - t.lastTick;
+      t.lastTick = now;
+      t.remainingMs -= dt;
+
+      if (t.remainingMs <= 0 && !t.ringing) {
+        t.ringing = true;
+        needFullRender = true;
+        updateAlarmState();
+      }
+
+      const readout = document.getElementById(`readout-${t.id}`);
+      const prog = document.getElementById(`ring-prog-${t.id}`);
+      if (readout) readout.textContent = formatDuration(t.remainingMs);
+      if (prog) {
+        const ratio = t.ringing ? 0 : Math.max(0, Math.min(1, t.remainingMs / t.totalMs));
+        prog.setAttribute('stroke-dashoffset', CIRCUMFERENCE * (1 - ratio));
+      }
+    });
+
+    if (needFullRender) {
+      renderTimersDOM();
+    }
+
+    if (swRunning) {
+      swElapsedMs += (now - swLastTick);
+      swLastTick = now;
+      updateStopwatchUI();
+    }
+
+    requestAnimationFrame(tick);
+  }
+
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

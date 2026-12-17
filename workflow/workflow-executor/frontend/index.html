@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="zh-CN" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GeekFlow // 交互式工作流执行器</title>
+  <!-- 正确的 Tailwind Play CDN -->
+<!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- SortableJS -->
+  <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js"></script>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Microsoft YaHei", sans-serif; }
+    .font-mono { font-family: Consolas, "JetBrains Mono", "Fira Code", "Courier New", monospace; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #090d16; }
+    ::-webkit-scrollbar-thumb { background: #1e293b; border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: #334155; }
+    .sortable-ghost { opacity: 0.4; border: 1px dashed #10b981 !important; }
+  </style>
+</head>
+<body class="bg-[#090d16] text-slate-200 h-screen flex flex-col overflow-hidden select-none">
+
+  <!-- 顶部导航栏 -->
+  <header class="h-14 border-b border-slate-800/80 bg-[#0d1320] px-5 flex items-center justify-between shrink-0">
+    <div class="flex items-center gap-4">
+      <div class="flex items-center gap-2 text-emerald-400 font-mono font-bold tracking-wider">
+        <span class="inline-block w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
+        GEEKFLOW_ENGINE
+      </div>
+      <span class="text-slate-600">/</span>
+      <input id="wf-name-input" type="text"
+        class="bg-slate-900/80 border border-slate-800 rounded px-3 py-1 text-sm font-medium text-slate-100 focus:outline-none focus:border-emerald-500 w-64"
+        placeholder="输入工作流名称..." />
+    </div>
+
+    <!-- 模式切换器 & 保存按钮 -->
+    <div class="flex items-center gap-3">
+      <div class="bg-slate-950 p-1 rounded-lg border border-slate-800 flex text-xs font-medium">
+        <button id="btn-mode-edit" onclick="switchMode('edit')"
+          class="px-3.5 py-1.5 rounded-md transition bg-emerald-500/20 text-emerald-400 border border-emerald-500/40">
+          ⚙ 编排模式 (拖拽/配置)
+        </button>
+        <button id="btn-mode-run" onclick="switchMode('run')"
+          class="px-3.5 py-1.5 rounded-md transition text-slate-400 hover:text-slate-200">
+          ▶ 执行模式 (交互运行)
+        </button>
+      </div>
+
+      <button onclick="saveWorkflowsToServer()"
+        class="px-4 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-mono rounded-lg border border-slate-700 transition flex items-center gap-1.5">
+        <span>💾</span> <span id="save-status">保存工作流</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- 主体双栏工作区 -->
+  <main class="flex-1 flex overflow-hidden">
+    <!-- 左侧：步骤流水线 -->
+    <aside class="w-80 border-r border-slate-800/80 bg-[#0b101b] flex flex-col shrink-0">
+      <div class="p-3.5 border-b border-slate-800/60 flex items-center justify-between">
+        <span class="text-xs font-mono uppercase tracking-wider text-slate-400" id="sidebar-title">Pipeline Steps (可拖拽排序)</span>
+        <span class="text-xs font-mono text-slate-500" id="step-count">0 steps</span>
+      </div>
+
+      <div id="step-list" class="flex-1 overflow-y-auto p-3 space-y-2.5">
+        <!-- 动态渲染步骤卡片 -->
+      </div>
+
+      <div id="add-step-wrapper" class="p-3 border-t border-slate-800/60">
+        <button onclick="addNewStep()"
+          class="w-full py-2 rounded-lg border border-dashed border-slate-700 hover:border-emerald-500/60 hover:bg-emerald-500/5 text-slate-400 hover:text-emerald-400 text-xs font-mono transition">
+          + 添加新步骤节点
+        </button>
+      </div>
+    </aside>
+
+    <!-- 右侧：动态工作台 -->
+    <section class="flex-1 overflow-y-auto bg-[#090d16] p-6 select-text">
+      <!-- 1. 编排模式面板 -->
+      <div id="panel-edit" class="max-w-4xl mx-auto space-y-6"></div>
+
+      <!-- 2. 执行模式面板 -->
+      <div id="panel-run" class="max-w-4xl mx-auto space-y-6 hidden"></div>
+    </section>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

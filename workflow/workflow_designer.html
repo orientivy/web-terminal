@@ -1,0 +1,593 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>GeekFlow Designer // 交互式工作流设计器</title>
+<style>
+  :root {
+    --bg: #090d16;
+    --panel: #0f1624;
+    --card: #151f32;
+    --border: #23314d;
+    --text: #e2e8f0;
+    --muted: #8b9bb4;
+    --accent: #10b981;
+    --accent-hover: #059669;
+    --cyan: #38bdf8;
+    --danger: #f43f5e;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Microsoft YaHei", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .mono { font-family: Consolas, "Fira Code", monospace; }
+
+  /* 顶部栏 */
+  header {
+    height: 56px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    padding: 0 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-shrink: 0;
+  }
+  .brand { color: var(--accent); font-weight: 700; letter-spacing: 1px; display: flex; align-items: center; gap: 8px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+  .toolbar-group { display: flex; align-items: center; gap: 8px; }
+
+  select, input[type="text"], textarea {
+    background: #080c14;
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: 6px;
+    padding: 6px 10px;
+    font-size: 13px;
+    outline: none;
+  }
+  select:focus, input[type="text"]:focus, textarea:focus { border-color: var(--accent); }
+
+  button {
+    background: var(--card);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 6px 12px;
+    border-radius: 6px;
+    font-size: 12px;
+    cursor: pointer;
+    transition: 0.15s;
+  }
+  button:hover { border-color: var(--accent); color: var(--accent); }
+  button.primary { background: var(--accent); color: #04130d; border-color: var(--accent); font-weight: 700; }
+  button.primary:hover { background: var(--accent-hover); color: #fff; }
+  button.danger:hover { border-color: var(--danger); color: var(--danger); }
+
+  /* 主体双栏 */
+  main { flex: 1; display: flex; overflow: hidden; }
+  aside {
+    width: 310px;
+    background: var(--panel);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+  }
+  .aside-header {
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border);
+    font-size: 12px;
+    color: var(--muted);
+    display: flex;
+    justify-content: space-between;
+  }
+  .step-list { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+  .step-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px;
+    cursor: pointer;
+    transition: 0.15s;
+  }
+  .step-card.active { border-color: var(--accent); box-shadow: 0 0 0 1px rgba(16,185,129,0.25); }
+  .step-card.dragging { opacity: 0.4; border-style: dashed; }
+  .step-card-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 6px; }
+  .step-title { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .step-meta { font-size: 11px; color: var(--muted); display: flex; justify-content: space-between; }
+  .badge { padding: 2px 6px; border-radius: 4px; background: rgba(56,189,248,0.12); color: var(--cyan); font-size: 11px; }
+  .aside-footer { padding: 12px; border-top: 1px solid var(--border); }
+
+  /* 右侧编辑区 */
+  section.editor { flex: 1; overflow-y: auto; padding: 24px; }
+  .container { max-width: 880px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+  .box {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .box-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 10px;
+  }
+  .box-title { font-size: 13px; font-weight: 700; color: var(--accent); letter-spacing: 0.5px; }
+  .row { display: flex; gap: 10px; align-items: center; }
+  .col { flex: 1; display: flex; flex-direction: column; gap: 6px; }
+  label { font-size: 12px; color: var(--muted); }
+  .io-item {
+    display: grid;
+    grid-template-columns: 1.4fr 1fr 1.6fr auto;
+    gap: 8px;
+    background: #0b101b;
+    padding: 8px;
+    border-radius: 6px;
+    border: 1px solid #1b263b;
+  }
+  .empty-tip { font-size: 12px; color: var(--muted); font-style: italic; }
+
+  /* 预览弹窗 */
+  .modal-mask {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.75);
+    display: none; align-items: center; justify-content: center; padding: 24px; z-index: 50;
+  }
+  .modal-mask.show { display: flex; }
+  .modal {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+    width: 100%; max-width: 780px; max-height: 85vh; display: flex; flex-direction: column;
+  }
+  .modal-body { padding: 16px; overflow-y: auto; flex: 1; }
+  pre {
+    background: #060910; border: 1px solid var(--border); padding: 14px; border-radius: 6px;
+    font-size: 12px; line-height: 1.6; white-space: pre-wrap; color: #a7f3d0;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="toolbar-group">
+    <div class="brand mono"><span class="dot"></span>GEEKFLOW_DESIGNER</div>
+    <span style="color:#334155">/</span>
+    <select id="wfSelect" onchange="switchWf(Number(this.value))" style="max-width:200px"></select>
+    <input type="text" id="wfNameInput" placeholder="输入工作流名称..." style="width:210px" />
+    <button onclick="addWf()">+ 新建</button>
+    <button onclick="cloneWf()">⧉ 克隆</button>
+    <button class="danger" onclick="delWf()">✕ 删除</button>
+  </div>
+  <div class="toolbar-group">
+    <button onclick="previewTxt()">👁 预览 TXT</button>
+    <button class="primary" onclick="exportTxt()">⬇ 导出 TXT 文档</button>
+  </div>
+</header>
+
+<main>
+  <aside>
+    <div class="aside-header mono">
+      <span>STEPS (可拖拽排序)</span>
+      <span id="stepCount">0 步</span>
+    </div>
+    <div class="step-list" id="stepList"></div>
+    <div class="aside-footer">
+      <button style="width:100%" onclick="addStep()">+ 添加新步骤节点</button>
+    </div>
+  </aside>
+
+  <section class="editor">
+    <div class="container" id="editorContainer"></div>
+  </section>
+</main>
+
+<!-- TXT 预览弹窗 -->
+<div class="modal-mask" id="previewModal" onclick="if(event.target===this)closePreview()">
+  <div class="modal">
+    <div class="box-header" style="padding:14px 18px">
+      <span class="box-title mono">TXT 文档内容预览</span>
+      <div class="toolbar-group">
+        <button class="primary" onclick="exportTxt()">⬇ 下载文件</button>
+        <button onclick="closePreview()">关闭</button>
+      </div>
+    </div>
+    <div class="modal-body">
+      <pre id="previewContent" class="mono"></pre>
+    </div>
+  </div>
+</div>
+
+<script>
+const STORAGE_KEY = 'geekflow_designer_v1';
+
+const defaultData = () => ([
+  {
+    id: 'wf_1',
+    name: '网页数据采集与报表归档工作流',
+    steps: [
+      {
+        uid: 's_1',
+        title: '采集目标网站商品列表',
+        scene: '每日定时从电商后台抓取最新上架商品基础信息',
+        whereType: '网站 URL',
+        whereValue: 'https://example-shop.com',
+        inputs: [
+          { name: '登录Cookie凭证', type: '文本/密钥', source: '本地配置文件 config.ini' },
+          { name: '抓取页数上限', type: '整数', source: '人工指定（默认 10 页）' }
+        ],
+        actionType: '浏览器自动化 / 爬虫抓取',
+        actionDetail: '打开目标列表页，按页码循环解析商品标题、SKU编号、价格与库存字段。',
+        outputs: [
+          { name: '原始商品JSON列表', type: 'JSON数组', target: '传递至第 2 步进行清洗' },
+          { name: '抓取异常日志', type: 'LOG文本', target: '本地 logs/fetch.log' }
+        ]
+      },
+      {
+        uid: 's_2',
+        title: '本地数据清洗与 Excel 归档',
+        scene: '过滤无效下架商品并生成业务部门可阅读的报表',
+        whereType: '本地文件夹',
+        whereValue: 'D:\\WorkflowData\\Exports\\',
+        inputs: [
+          { name: '原始商品JSON列表', type: 'JSON数组', source: '来自第 1 步输出' },
+          { name: '过滤规则模板', type: '规则配置', source: '筛选库存 > 0 且状态为在售' }
+        ],
+        actionType: 'Python 脚本处理',
+        actionDetail: '读取输入 JSON，剔除空值与下架记录，按价格降序排列后写入 Excel 表格。',
+        outputs: [
+          { name: '清洗后商品报表.xlsx', type: 'Excel文件', target: 'D:\\WorkflowData\\Exports\\products.xlsx' },
+          { name: '汇总统计摘要', type: '纯文本', target: '用于发送邮件通知' }
+        ]
+      }
+    ]
+  }
+]);
+
+let workflows = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null') || defaultData();
+let wfIdx = 0;
+let activeStepId = workflows[0]?.steps[0]?.uid || null;
+let dragSrcIndex = null;
+
+function save() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(workflows));
+}
+
+function curWf() { return workflows[wfIdx]; }
+function curStep() { return curWf()?.steps.find(s => s.uid === activeStepId); }
+
+function renderHeader() {
+  const sel = document.getElementById('wfSelect');
+  sel.innerHTML = workflows.map((w, i) =>
+    `<option value="${i}" ${i === wfIdx ? 'selected' : ''}>[${i + 1}] ${esc(w.name)} (${w.steps.length}步)</option>`
+  ).join('');
+  document.getElementById('wfNameInput').value = curWf().name;
+}
+
+function renderSidebar() {
+  const wf = curWf();
+  document.getElementById('stepCount').innerText = `${wf.steps.length} 步`;
+  const list = document.getElementById('stepList');
+  list.innerHTML = wf.steps.map((s, idx) => `
+    <div class="step-card ${s.uid === activeStepId ? 'active' : ''}"
+         draggable="true"
+         ondragstart="onDragStart(event, ${idx})"
+         ondragover="event.preventDefault()"
+         ondrop="onDrop(event, ${idx})"
+         ondragend="this.classList.remove('dragging')"
+         onclick="selectStep('${s.uid}')">
+      <div class="step-card-top">
+        <div class="step-title"><span class="mono" style="color:var(--muted)">⋮⋮ #${idx + 1}</span> ${esc(s.title || '未命名步骤')}</div>
+        <button class="danger" style="padding:2px 6px" onclick="delStep(event, '${s.uid}')">✕</button>
+      </div>
+      <div class="step-meta">
+        <span class="badge">${esc(s.whereType)}</span>
+        <span class="mono">入:${s.inputs.length} / 出:${s.outputs.length}</span>
+      </div>
+    </div>
+  `).join('');
+}
+
+function renderEditor() {
+  const container = document.getElementById('editorContainer');
+  const s = curStep();
+  if (!s) {
+    container.innerHTML = `<div class="box"><p class="empty-tip">请先在左侧点击「+ 添加新步骤节点」开始设计工作流。</p></div>`;
+    return;
+  }
+
+  container.innerHTML = `
+    <div class="box">
+      <div class="box-header">
+        <span class="box-title mono">01 // 步骤与场景定义 (SCENE)</span>
+      </div>
+      <div class="row">
+        <div class="col">
+          <label>步骤名称</label>
+          <input type="text" value="${esc(s.title)}" oninput="updStep('title', this.value)" placeholder="例如：采集商品列表" />
+        </div>
+        <div class="col" style="flex:1.6">
+          <label>业务场景说明</label>
+          <input type="text" value="${esc(s.scene)}" oninput="updStep('scene', this.value)" placeholder="说明该步骤在什么场景下触发、解决什么问题..." />
+        </div>
+      </div>
+    </div>
+
+    <div class="box">
+      <div class="box-header">
+        <span class="box-title mono">02 // 执行位置 / 环境 (WHERE)</span>
+      </div>
+      <div class="row">
+        <div class="col" style="max-width:200px">
+          <label>位置类型</label>
+          <select onchange="updStep('whereType', this.value)">
+            ${['网站 URL', '本地文件夹', '数据库 / 数据表', 'API 接口地址', '本地软件 / 终端', '其他环境'].map(t =>
+              `<option value="${t}" ${s.whereType === t ? 'selected' : ''}>${t}</option>`
+            ).join('')}
+          </select>
+        </div>
+        <div class="col">
+          <label>具体路径 / URL / 地址</label>
+          <input type="text" class="mono" value="${esc(s.whereValue)}" oninput="updStep('whereValue', this.value)" placeholder="例如：https://... 或 D:\\Data\\Input\\" />
+        </div>
+      </div>
+    </div>
+
+    <div class="box">
+      <div class="box-header">
+        <span class="box-title mono">03 // 输入项清单 (INPUTS - 支持多项)</span>
+        <button onclick="addIO('inputs')">+ 添加输入项</button>
+      </div>
+      ${s.inputs.length === 0 ? `<p class="empty-tip">暂无输入项，点击右上角添加。</p>` : ''}
+      ${s.inputs.map((inp, i) => `
+        <div class="io-item">
+          <input type="text" placeholder="输入参数/数据名称" value="${esc(inp.name)}" oninput="updIO('inputs', ${i}, 'name', this.value)" />
+          <input type="text" placeholder="数据类型(如文本/文件)" value="${esc(inp.type)}" oninput="updIO('inputs', ${i}, 'type', this.value)" />
+          <input type="text" placeholder="数据来源(如上一步输出/人工填写)" value="${esc(inp.source)}" oninput="updIO('inputs', ${i}, 'source', this.value)" />
+          <button class="danger" onclick="delIO('inputs', ${i})">✕</button>
+        </div>
+      `).join('')}
+    </div>
+
+    <div class="box">
+      <div class="box-header">
+        <span class="box-title mono">04 // 执行操作与逻辑 (ACTION)</span>
+      </div>
+      <div class="col">
+        <label>操作类型 / 动作名称</label>
+        <input type="text" value="${esc(s.actionType)}" oninput="updStep('actionType', this.value)" placeholder="例如：Python脚本清洗 / 大模型分析 / 网页表单填写" />
+      </div>
+      <div class="col">
+        <label>详细操作步骤 / 规则说明 / 提示词模板</label>
+        <textarea rows="4" oninput="updStep('actionDetail', this.value)" placeholder="详细描述这一步如何处理输入数据并生成输出...">${esc(s.actionDetail)}</textarea>
+      </div>
+    </div>
+
+    <div class="box">
+      <div class="box-header">
+        <span class="box-title mono">05 // 输出产物清单 (OUTPUTS - 支持多项)</span>
+        <button onclick="addIO('outputs')">+ 添加输出项</button>
+      </div>
+      ${s.outputs.length === 0 ? `<p class="empty-tip">暂无输出项，点击右上角添加。</p>` : ''}
+      ${s.outputs.map((out, i) => `
+        <div class="io-item">
+          <input type="text" placeholder="输出产物名称" value="${esc(out.name)}" oninput="updIO('outputs', ${i}, 'name', this.value)" />
+          <input type="text" placeholder="输出格式(如Excel/JSON)" value="${esc(out.type)}" oninput="updIO('outputs', ${i}, 'type', this.value)" />
+          <input type="text" placeholder="输出去向(如保存路径/下一步输入)" value="${esc(out.target)}" oninput="updIO('outputs', ${i}, 'target', this.value)" />
+          <button class="danger" onclick="delIO('outputs', ${i})">✕</button>
+        </div>
+      `).join('')}
+    </div>
+  `;
+}
+
+function renderAll() {
+  renderHeader();
+  renderSidebar();
+  renderEditor();
+  save();
+}
+
+document.getElementById('wfNameInput').addEventListener('input', e => {
+  curWf().name = e.target.value;
+  renderHeader();
+  save();
+});
+
+function switchWf(idx) {
+  wfIdx = idx;
+  activeStepId = curWf().steps[0]?.uid || null;
+  renderAll();
+}
+
+function addWf() {
+  const uid = 's_' + Date.now();
+  workflows.push({
+    id: 'wf_' + Date.now(),
+    name: `新工作流方案 #${workflows.length + 1}`,
+    steps: [{
+      uid, title: '初始步骤', scene: '', whereType: '网站 URL', whereValue: '',
+      inputs: [{ name: '', type: '', source: '' }],
+      actionType: '', actionDetail: '',
+      outputs: [{ name: '', type: '', target: '' }]
+    }]
+  });
+  wfIdx = workflows.length - 1;
+  activeStepId = uid;
+  renderAll();
+}
+
+function cloneWf() {
+  const copy = JSON.parse(JSON.stringify(curWf()));
+  copy.id = 'wf_' + Date.now();
+  copy.name += ' (副本)';
+  workflows.push(copy);
+  wfIdx = workflows.length - 1;
+  activeStepId = copy.steps[0]?.uid || null;
+  renderAll();
+}
+
+function delWf() {
+  if (workflows.length <= 1) return alert('至少保留一个工作流！');
+  if (!confirm(`确定删除「${curWf().name}」吗？`)) return;
+  workflows.splice(wfIdx, 1);
+  wfIdx = Math.max(0, wfIdx - 1);
+  activeStepId = curWf().steps[0]?.uid || null;
+  renderAll();
+}
+
+function selectStep(uid) { activeStepId = uid; renderAll(); }
+
+function addStep() {
+  const uid = 's_' + Math.random().toString(36).slice(2, 7);
+  curWf().steps.push({
+    uid,
+    title: `步骤 ${curWf().steps.length + 1}`,
+    scene: '',
+    whereType: '本地文件夹',
+    whereValue: '',
+    inputs: [{ name: '', type: '', source: '' }],
+    actionType: '',
+    actionDetail: '',
+    outputs: [{ name: '', type: '', target: '' }]
+  });
+  activeStepId = uid;
+  renderAll();
+}
+
+function delStep(e, uid) {
+  e.stopPropagation();
+  const wf = curWf();
+  wf.steps = wf.steps.filter(s => s.uid !== uid);
+  if (activeStepId === uid) activeStepId = wf.steps[0]?.uid || null;
+  renderAll();
+}
+
+function updStep(key, val) {
+  const s = curStep();
+  if (!s) return;
+  s[key] = val;
+  renderSidebar();
+  save();
+}
+
+function addIO(listKey) {
+  const s = curStep();
+  if (!s) return;
+  if (listKey === 'inputs') s.inputs.push({ name: '', type: '', source: '' });
+  else s.outputs.push({ name: '', type: '', target: '' });
+  renderAll();
+}
+
+function updIO(listKey, index, field, val) {
+  const s = curStep();
+  if (!s) return;
+  s[listKey][index][field] = val;
+  save();
+}
+
+function delIO(listKey, index) {
+  const s = curStep();
+  if (!s) return;
+  s[listKey].splice(index, 1);
+  renderAll();
+}
+
+function onDragStart(e, idx) {
+  dragSrcIndex = idx;
+  e.currentTarget.classList.add('dragging');
+}
+
+function onDrop(e, targetIdx) {
+  if (dragSrcIndex === null || dragSrcIndex === targetIdx) return;
+  const steps = curWf().steps;
+  const [moved] = steps.splice(dragSrcIndex, 1);
+  steps.splice(targetIdx, 0, moved);
+  dragSrcIndex = null;
+  renderAll();
+}
+
+function buildTxtDocument() {
+  const wf = curWf();
+  const lines = [];
+  lines.push('====================================================================');
+  lines.push(`工作流设计说明书：${wf.name}`);
+  lines.push(`导出时间：${new Date().toLocaleString()}    总步骤数：${wf.steps.length} 步`);
+  lines.push('====================================================================\n');
+
+  wf.steps.forEach((s, idx) => {
+    lines.push(`【第 ${idx + 1} 步】${s.title || '未命名步骤'}`);
+    lines.push(`--------------------------------------------------------------------`);
+    lines.push(`1. 场景说明：${s.scene || '（未填写）'}`);
+    lines.push(`2. 执行位置：[${s.whereType}] ${s.whereValue || '（未填写）'}`);
+
+    lines.push(`3. 输入项清单（共 ${s.inputs.length} 项）：`);
+    if (s.inputs.length === 0) {
+      lines.push(`   - 无`);
+    } else {
+      s.inputs.forEach((inp, i) => {
+        lines.push(`   (${i + 1}) ${inp.name || '未命名'} | 类型: ${inp.type || '-'} | 来源: ${inp.source || '-'}`);
+      });
+    }
+
+    lines.push(`4. 执行操作：${s.actionType || '（未指定操作类型）'}`);
+    if (s.actionDetail) {
+      s.actionDetail.split('\n').forEach(l => lines.push(`   > ${l}`));
+    }
+
+    lines.push(`5. 输出产物清单（共 ${s.outputs.length} 项）：`);
+    if (s.outputs.length === 0) {
+      lines.push(`   - 无`);
+    } else {
+      s.outputs.forEach((out, i) => {
+        lines.push(`   (${i + 1}) ${out.name || '未命名'} | 格式: ${out.type || '-'} | 去向: ${out.target || '-'}`);
+      });
+    }
+    lines.push('\n');
+  });
+
+  return lines.join('\n');
+}
+
+function previewTxt() {
+  document.getElementById('previewContent').innerText = buildTxtDocument();
+  document.getElementById('previewModal').classList.add('show');
+}
+
+function closePreview() {
+  document.getElementById('previewModal').classList.remove('show');
+}
+
+function exportTxt() {
+  const content = buildTxtDocument();
+  const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${(curWf().name || 'workflow_design').replace(/[\\/:*?"<>|]/g, '_')}.txt`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function esc(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+renderAll();
+</script>
+</body>
+</html>
