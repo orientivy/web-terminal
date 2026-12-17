@@ -1144,6 +1144,104 @@ function buildFolderTree(keyword = "") {
 }
 
 // 递归渲染多层文件夹与快捷命令（支持拖拽层级与同级排序）
+
+
+function getOrCreateContextMenu() {
+  let menu = document.getElementById("contextMenu");
+  if (!menu) {
+    menu = document.createElement("div");
+    menu.id = "contextMenu";
+    menu.className = "context-menu";
+    document.body.appendChild(menu);
+  }
+  return menu;
+}
+
+function hideContextMenu() {
+  const menu = document.getElementById("contextMenu");
+  if (menu) {
+    menu.classList.remove("open");
+    menu.style.display = "none";
+  }
+}
+
+document.addEventListener("click", hideContextMenu);
+document.addEventListener("contextmenu", (e) => {
+  if (!e.target.closest("#sidebarTree")) {
+    hideContextMenu();
+  }
+});
+
+function showContextMenu(x, y, items) {
+  const menu = getOrCreateContextMenu();
+  menu.replaceChildren();
+
+  menu.style.cssText = `
+    position: fixed;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 175px;
+    padding: 5px;
+    background: #2b2d30;
+    border: 1px solid #4e5157;
+    border-radius: 7px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.75);
+    z-index: 99999;
+    left: ${x}px;
+    top: ${y}px;
+  `;
+
+  for (const item of items) {
+    if (item === "divider") {
+      const div = document.createElement("div");
+      div.style.cssText = "height: 1px; background: #393b40; margin: 3px 0;";
+      menu.appendChild(div);
+      continue;
+    }
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.textContent = item.label;
+    btn.style.cssText = `
+      background: transparent;
+      border: none;
+      color: ${item.danger ? "#f75464" : "#bcbec4"};
+      text-align: left;
+      padding: 7px 10px;
+      font-size: 13px;
+      border-radius: 5px;
+      cursor: pointer;
+      width: 100%;
+    `;
+
+    btn.addEventListener("mouseenter", () => {
+      btn.style.background = item.danger ? "#f75464" : "#3574f0";
+      btn.style.color = "#ffffff";
+    });
+    btn.addEventListener("mouseleave", () => {
+      btn.style.background = "transparent";
+      btn.style.color = item.danger ? "#f75464" : "#bcbec4";
+    });
+
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      hideContextMenu();
+      item.action();
+    });
+    menu.appendChild(btn);
+  }
+
+  menu.classList.add("open");
+
+  const rect = menu.getBoundingClientRect();
+  const safeX = Math.max(4, Math.min(x, window.innerWidth - rect.width - 8));
+  const safeY = Math.max(4, Math.min(y, window.innerHeight - rect.height - 8));
+  menu.style.left = `${safeX}px`;
+  menu.style.top = `${safeY}px`;
+}
+
+// 递归渲染多层文件夹与快捷命令（支持拖拽层级、同级排序、灵敏折叠与稳定右键菜单）
 function renderFolderNodes(childrenMap, container, depth, keyword) {
   const sortedNodes = [...childrenMap.values()].sort(compareFolders);
 
@@ -1156,8 +1254,7 @@ function renderFolderNodes(childrenMap, container, depth, keyword) {
     const headerEl = document.createElement("div");
     headerEl.className = "tree-group-header";
     headerEl.style.paddingLeft = `${8 + depth * 14}px`;
-    headerEl.title = `${node.fullPath}\n(拖拽可调整顺序或移入其他文件夹)`;
-    headerEl.draggable = true;
+    headerEl.title = `${node.fullPath}\n(单击展开/折叠，右键管理，按住拖拽可调整层级与顺序)`;
 
     const arrowEl = document.createElement("span");
     arrowEl.className = "tree-arrow";
@@ -1177,6 +1274,46 @@ function renderFolderNodes(childrenMap, container, depth, keyword) {
 
     headerEl.append(arrowEl, folderIcon, nameEl, countEl);
 
+    // --- 文件夹点击展开/折叠 + 按住拖动防抖（解决 draggable 吞掉单击事件的问题） ---
+    let pointerStart = null;
+
+    headerEl.addEventListener("pointerdown", (e) => {
+      if (e.button === 0) {
+        pointerStart = { x: e.clientX, y: e.clientY };
+      }
+    });
+
+    headerEl.addEventListener("pointermove", (e) => {
+      if (!pointerStart || headerEl.draggable) return;
+      if (Math.hypot(e.clientX - pointerStart.x, e.clientY - pointerStart.y) >= 5) {
+        headerEl.draggable = true;
+      }
+    });
+
+    headerEl.addEventListener("pointerup", (e) => {
+      if (e.button === 0 && pointerStart) {
+        const dist = Math.hypot(e.clientX - pointerStart.x, e.clientY - pointerStart.y);
+        pointerStart = null;
+        headerEl.draggable = false;
+
+        if (dist < 5) {
+          e.stopPropagation();
+          if (expandedGroups.has(node.fullPath)) {
+            expandedGroups.delete(node.fullPath);
+          } else {
+            expandedGroups.add(node.fullPath);
+          }
+          saveExpandedGroups();
+          renderSidebarTree();
+        }
+      }
+    });
+
+    headerEl.addEventListener("pointercancel", () => {
+      pointerStart = null;
+      headerEl.draggable = false;
+    });
+
     // --- 文件夹拖拽源事件 ---
     headerEl.addEventListener("dragstart", (e) => {
       e.stopPropagation();
@@ -1191,6 +1328,7 @@ function renderFolderNodes(childrenMap, container, depth, keyword) {
 
     headerEl.addEventListener("dragend", () => {
       dragPayload = null;
+      headerEl.draggable = false;
       clearAllDragClasses();
     });
 
@@ -1209,10 +1347,8 @@ function renderFolderNodes(childrenMap, container, depth, keyword) {
       headerEl.classList.remove("drag-over-inside", "drag-over-before", "drag-over-after");
 
       if (dragPayload.type === "command") {
-        // 命令只能拖入文件夹内部
         headerEl.classList.add("drag-over-inside");
       } else {
-        // 文件夹：上 25% 排在前面，下 25% 排在后面，中间 50% 移入成为子文件夹
         if (ratio < 0.25) {
           headerEl.classList.add("drag-over-before");
         } else if (ratio > 0.75) {
@@ -1237,7 +1373,6 @@ function renderFolderNodes(childrenMap, container, depth, keyword) {
         : "inside";
       clearAllDragClasses();
 
-      // 立即用局部变量缓存拖拽数据，防止 await 期间 dragend 将全局 dragPayload 清空为 null
       const payload = dragPayload;
       dragPayload = null;
       if (!payload) return;
@@ -1305,19 +1440,7 @@ function renderFolderNodes(childrenMap, container, depth, keyword) {
       }
     });
 
-
-    // 左键点击展开/折叠
-    headerEl.addEventListener("click", () => {
-      if (expandedGroups.has(node.fullPath)) {
-        expandedGroups.delete(node.fullPath);
-      } else {
-        expandedGroups.add(node.fullPath);
-      }
-      saveExpandedGroups();
-      renderSidebarTree();
-    });
-
-    // 右键菜单
+    // --- 文件夹右键菜单 ---
     headerEl.addEventListener("contextmenu", (e) => {
       e.preventDefault();
       e.stopPropagation();
@@ -1392,12 +1515,12 @@ function renderFolderNodes(childrenMap, container, depth, keyword) {
       renderFolderNodes(node.children, childrenEl, depth + 1, keyword);
     }
 
-    // 2. 渲染当前文件夹下的快捷命令（支持拖拽移动所属文件夹）
+    // 2. 渲染当前文件夹下的快捷命令
     for (const cmd of node.commands) {
       const cmdEl = document.createElement("div");
       cmdEl.className = "tree-cmd";
       cmdEl.style.paddingLeft = `${18 + depth * 14}px`;
-      cmdEl.title = `${cmd.name}\n指令：${cmd.content}\n(拖拽可移动到其他文件夹)`;
+      cmdEl.title = `${cmd.name}\n指令：${cmd.content}\n(左键发送，右键编辑/删除，拖拽可移动文件夹)`;
       cmdEl.draggable = true;
 
       cmdEl.addEventListener("dragstart", (e) => {
@@ -1418,7 +1541,6 @@ function renderFolderNodes(childrenMap, container, depth, keyword) {
       const titleEl = document.createElement("div");
       titleEl.className = "tree-cmd-name";
       titleEl.textContent = `${cmd.auto_enter ? "⚡" : "📝"} ${cmd.name}`;
-
       const previewEl = document.createElement("div");
       previewEl.className = "tree-cmd-preview";
       previewEl.textContent = commandPreview(cmd.content);
@@ -1426,10 +1548,12 @@ function renderFolderNodes(childrenMap, container, depth, keyword) {
       infoEl.append(titleEl, previewEl);
       cmdEl.appendChild(infoEl);
 
-      cmdEl.addEventListener("click", () => {
+      cmdEl.addEventListener("click", (e) => {
+        e.stopPropagation();
         sendCommand(cmd.content, cmd.auto_enter);
       });
 
+      // --- 快捷命令右键菜单 ---
       cmdEl.addEventListener("contextmenu", (e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -1461,6 +1585,8 @@ function renderFolderNodes(childrenMap, container, depth, keyword) {
     container.appendChild(groupEl);
   }
 }
+
+
 
 function renderSidebarTree() {
   if (!sidebarTree) return;
