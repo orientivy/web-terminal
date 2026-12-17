@@ -88,7 +88,7 @@
       border: 1px solid transparent;
       border-radius: 6px;
       padding: 4px 8px;
-      cursor: pointer;
+      cursor: pointer !important;
     }
 
     .brand:hover {
@@ -130,7 +130,7 @@
       color: var(--text);
       border-radius: 6px;
       padding: 6px 12px;
-      cursor: pointer;
+      cursor: pointer !important;
       transition: all 0.15s;
     }
 
@@ -246,7 +246,7 @@
       border-radius: 4px;
       padding: 3px 7px;
       font-size: 12px;
-      cursor: pointer;
+      cursor: pointer !important;
     }
 
     .icon-btn:hover {
@@ -283,7 +283,7 @@
       align-items: center;
       padding: 6px 8px;
       border-radius: 5px;
-      cursor: pointer;
+      cursor: pointer !important;
       font-size: 13px;
       font-weight: 600;
       gap: 6px;
@@ -302,7 +302,11 @@
       text-align: center;
     }
 
-    .tree-group.expanded .tree-arrow {
+    .tree-group-header > span {
+      pointer-events: none;
+    }
+
+    .tree-group.expanded > .tree-group-header > .tree-arrow {
       transform: rotate(90deg);
     }
 
@@ -322,20 +326,21 @@
     }
 
     .tree-children {
-      display: none; 
+      display: none;
       margin-top: 2px;
     }
 
-    .tree-group.expanded .tree-children {
+    .tree-group.expanded > .tree-children {
       display: block;
     }
+
 
     .tree-cmd {
       display: flex;
       align-items: center;
       padding: 6px 8px 6px 10px;
       border-radius: 5px;
-      cursor: pointer;
+      cursor: pointer !important;
       color: #cbd5e1;
       font-size: 13px;
       border-left: 2px solid transparent;
@@ -396,7 +401,7 @@
       padding: 7px 10px;
       font-size: 13px;
       border-radius: 4px;
-      cursor: pointer;
+      cursor: pointer !important;
     }
 
     .context-menu-item:hover {
@@ -717,7 +722,7 @@
       padding: 8px 10px;
       font-family: var(--font-mono);
       font-size: 13px;
-      cursor: pointer;
+      cursor: pointer !important;
     }
 
     .history-result:hover {
@@ -727,7 +732,7 @@
 	    /* 拖拽视觉指示器 */
     .tree-group-header[draggable="true"],
     .tree-cmd[draggable="true"] {
-      cursor: pointer;
+      cursor: grab;
     }
 
     .dragging-item {
@@ -740,15 +745,18 @@
       outline: 1px dashed var(--accent);
     }
 
-    /* 插入到文件夹上方指示线 */
-    .tree-group-header.drag-over-before {
+    /* 插入到上方指示线（文件夹与快捷命令共用） */
+    .tree-group-header.drag-over-before,
+    .tree-cmd.drag-over-before {
       box-shadow: 0 -2px 0 0 var(--accent);
     }
 
-    /* 插入到文件夹下方指示线 */
-    .tree-group-header.drag-over-after {
+    /* 插入到下方指示线（文件夹与快捷命令共用） */
+    .tree-group-header.drag-over-after,
+    .tree-cmd.drag-over-after {
       box-shadow: 0 2px 0 0 var(--accent);
     }
+
 
   </style>
 </head>
@@ -884,7 +892,7 @@
         <span>命令内容</span>
         <textarea id="commandContent" rows="5" spellcheck="false" placeholder="输入单行或多行指令"></textarea>
       </label>
-      <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
+      <label style="display: flex; align-items: center; gap: 8px; cursor: pointer !important;">
         <input id="commandAutoEnter" type="checkbox" checked />
         <span>点击后自动回车执行</span>
       </label>

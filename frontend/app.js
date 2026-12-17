@@ -396,8 +396,37 @@ function predictionCandidate(pane) {
 
   return match ? match.slice(pane.input.length) : "";
 }
+  function isAtSystemShellPrompt(pane) {
+    try {
+      // 如果处于全屏备用缓冲区（如 vim、htop、less），直接交还给原生程序
+      if (pane.term.buffer.active.type === "alternate") {
+        return false;
+      }
 
+      const buffer = pane.term.buffer.active;
+      const lineObj = buffer.getLine(buffer.baseY + buffer.cursorY);
+      if (!lineObj) return false;
+
+      const lineText = lineObj.translateToString(true);
+
+      // 常见交互式子程序提示符特征（ipython / python / mysql / node / pdb 等）
+      if (/^\s*(In \[\d+\]:|>>>|\.\.\.|mysql>|mariadb>|sqlite>|\(Pdb\)|>>>\s)/.test(lineText)) {
+        return false;
+      }
+
+      // 匹配 Windows CMD (C:\...>)、PowerShell (PS C:\...>) 或 Linux/macOS Shell ($ / # / %)
+      return /^(?:PS\s+)?[a-zA-Z]:\\[^>]*>|^(?:[\w.-]+@[\w.-]+[:\s~\/]|[$#%])\s*/.test(lineText);
+    } catch {
+      return false;
+    }
+  }
 function positionGhost(pane) {
+  if (!isAtSystemShellPrompt(pane)) {
+    pane.ghostText = "";
+    pane.ghost.textContent = "";
+    return;
+  }
+
   const text = predictionCandidate(pane);
   pane.ghostText = text;
   pane.ghost.textContent = text;
@@ -435,6 +464,15 @@ function updateTrackedInput(pane, data) {
   if (!pane.tracking) {
     return;
   }
+
+  // 如果当前处于 ipython / python / mysql 等子程序交互中，不记录到系统 Shell 历史
+  if (!isAtSystemShellPrompt(pane)) {
+    pane.input = "";
+    pane.ghostText = "";
+    pane.ghost.textContent = "";
+    return;
+  }
+
 
   if (data === "\r") {
     saveHistory(pane.input);
@@ -658,6 +696,8 @@ function createPane(index) {
 
     sendInput(pane, backspaces + newText);
   }
+  // 自动检测当前终端光标所在行是否处于系统 Shell 主提示符（如 C:\...> 或 PS ...> 或 $/#）
+
 
   term.attachCustomKeyEventHandler((event) => {
     if (event.type !== "keydown") {
@@ -699,29 +739,46 @@ function createPane(index) {
       return false;
     }
 
-    if (pane.tracking && event.key === "ArrowUp" && state.history.length > 0) {
-      event.preventDefault();
-      if (pane.historyIndex === -1) {
-        pane.draftInput = pane.input;
+    // 上方向键：仅在系统 Shell 提示符下由前端翻阅历史；进入 ipython/python/vim 时透传给子程序原生处理
+    if (pane.tracking && event.key === "ArrowUp") {
+      if (!isAtSystemShellPrompt(pane)) {
+        clearTracking(pane);
+        return true; // 透传给 ipython / python / vim 原生历史
       }
-      if (pane.historyIndex < state.history.length - 1) {
-        pane.historyIndex += 1;
-        replaceCurrentLine(pane, state.history[pane.historyIndex]);
+
+      if (state.history.length > 0) {
+        event.preventDefault();
+        if (pane.historyIndex === -1) {
+          pane.draftInput = pane.input;
+        }
+        if (pane.historyIndex < state.history.length - 1) {
+          pane.historyIndex += 1;
+          replaceCurrentLine(pane, state.history[pane.historyIndex]);
+        }
+        return false;
       }
-      return false;
     }
 
-    if (pane.tracking && event.key === "ArrowDown" && pane.historyIndex >= 0) {
-      event.preventDefault();
-      if (pane.historyIndex > 0) {
-        pane.historyIndex -= 1;
-        replaceCurrentLine(pane, state.history[pane.historyIndex]);
-      } else {
-        pane.historyIndex = -1;
-        replaceCurrentLine(pane, pane.draftInput);
+    // 下方向键：同理，在子程序内直接透传
+    if (pane.tracking && event.key === "ArrowDown") {
+      if (!isAtSystemShellPrompt(pane)) {
+        clearTracking(pane);
+        return true;
       }
-      return false;
+
+      if (pane.historyIndex >= 0) {
+        event.preventDefault();
+        if (pane.historyIndex > 0) {
+          pane.historyIndex -= 1;
+          replaceCurrentLine(pane, state.history[pane.historyIndex]);
+        } else {
+          pane.historyIndex = -1;
+          replaceCurrentLine(pane, pane.draftInput);
+        }
+        return false;
+      }
     }
+
 
     if (
       pane.tracking &&
@@ -926,6 +983,23 @@ let folderOrderMap = JSON.parse(localStorage.getItem("xshell-folder-order") || "
 
 function saveFolderOrder() {
   localStorage.setItem("xshell-folder-order", JSON.stringify(folderOrderMap));
+}
+// 快捷命令自定义排序权重持久化
+let commandOrderMap = JSON.parse(localStorage.getItem("xshell-command-order") || "{}");
+
+function saveCommandOrder() {
+  localStorage.setItem("xshell-command-order", JSON.stringify(commandOrderMap));
+}
+
+function compareCommands(a, b) {
+  const orderA = commandOrderMap[a.id];
+  const orderB = commandOrderMap[b.id];
+  if (orderA !== undefined && orderB !== undefined && orderA !== orderB) {
+    return orderA - orderB;
+  }
+  if (orderA !== undefined && orderB === undefined) return -1;
+  if (orderA === undefined && orderB !== undefined) return 1;
+  return a.id - b.id;
 }
 
 function compareFolders(a, b) {
@@ -1289,45 +1363,48 @@ function renderFolderNodes(childrenMap, container, depth, keyword) {
 
     headerEl.append(arrowEl, folderIcon, nameEl, countEl);
 
-    // --- 文件夹点击展开/折叠 + 按住拖动防抖（解决 draggable 吞掉单击事件的问题） ---
-    let pointerStart = null;
+    // 默认不开启 draggable，确保单击 100% 触发折叠/展开，不被浏览器原生拖拽吞掉
+    headerEl.draggable = false;
+    let downX = 0;
+    let downY = 0;
+    let isPointerDown = false;
 
-    headerEl.addEventListener("pointerdown", (e) => {
-      if (e.button === 0) {
-        pointerStart = { x: e.clientX, y: e.clientY };
-      }
+    headerEl.addEventListener("mousedown", (e) => {
+      if (e.button !== 0) return;
+      isPointerDown = true;
+      downX = e.clientX;
+      downY = e.clientY;
     });
 
-    headerEl.addEventListener("pointermove", (e) => {
-      if (!pointerStart || headerEl.draggable) return;
-      if (Math.hypot(e.clientX - pointerStart.x, e.clientY - pointerStart.y) >= 5) {
+    headerEl.addEventListener("mousemove", (e) => {
+      if (!isPointerDown || headerEl.draggable) return;
+      if (Math.hypot(e.clientX - downX, e.clientY - downY) >= 6) {
         headerEl.draggable = true;
       }
     });
 
-    headerEl.addEventListener("pointerup", (e) => {
-      if (e.button === 0 && pointerStart) {
-        const dist = Math.hypot(e.clientX - pointerStart.x, e.clientY - pointerStart.y);
-        pointerStart = null;
-        headerEl.draggable = false;
+    headerEl.addEventListener("mouseup", (e) => {
+      if (e.button !== 0 || !isPointerDown) return;
+      const moved = Math.hypot(e.clientX - downX, e.clientY - downY);
+      isPointerDown = false;
+      headerEl.draggable = false;
 
-        if (dist < 5) {
-          e.stopPropagation();
-          if (expandedGroups.has(node.fullPath)) {
-            expandedGroups.delete(node.fullPath);
-          } else {
-            expandedGroups.add(node.fullPath);
-          }
-          saveExpandedGroups();
-          renderSidebarTree();
+      if (moved < 6) {
+        e.stopPropagation();
+        if (expandedGroups.has(node.fullPath)) {
+          expandedGroups.delete(node.fullPath);
+        } else {
+          expandedGroups.add(node.fullPath);
         }
+        saveExpandedGroups();
+        renderSidebarTree();
       }
     });
 
-    headerEl.addEventListener("pointercancel", () => {
-      pointerStart = null;
-      headerEl.draggable = false;
+    headerEl.addEventListener("mouseleave", () => {
+      isPointerDown = false;
     });
+
 
     // --- 文件夹拖拽源事件 ---
     headerEl.addEventListener("dragstart", (e) => {
@@ -1531,16 +1608,19 @@ function renderFolderNodes(childrenMap, container, depth, keyword) {
     }
 
     // 2. 渲染当前文件夹下的快捷命令
-    for (const cmd of node.commands) {
+    // 2. 渲染当前文件夹下的快捷命令（支持同级拖拽排序 & 跨文件夹精确插入）
+    const sortedCommands = [...node.commands].sort(compareCommands);
+
+    for (const cmd of sortedCommands) {
       const cmdEl = document.createElement("div");
       cmdEl.className = "tree-cmd";
       cmdEl.style.paddingLeft = `${18 + depth * 14}px`;
-      cmdEl.title = `${cmd.name}\n指令：${cmd.content}\n(左键发送，右键编辑/删除，拖拽可移动文件夹)`;
+      cmdEl.title = `${cmd.name}\n指令：${cmd.content}\n(左键发送，右键编辑/删除，拖拽可调整顺序或移动文件夹)`;
       cmdEl.draggable = true;
 
       cmdEl.addEventListener("dragstart", (e) => {
         e.stopPropagation();
-        dragPayload = { type: "command", command: cmd };
+        dragPayload = { type: "command", command: cmd, sourceFolderPath: node.fullPath };
         cmdEl.classList.add("dragging-item");
         e.dataTransfer.effectAllowed = "move";
       });
@@ -1550,12 +1630,83 @@ function renderFolderNodes(childrenMap, container, depth, keyword) {
         clearAllDragClasses();
       });
 
+      // 允许将其他快捷命令拖到当前命令的上方或下方进行排序
+      cmdEl.addEventListener("dragover", (e) => {
+        if (!dragPayload || dragPayload.type !== "command") return;
+        if (dragPayload.command.id === cmd.id) return;
+
+        e.preventDefault();
+        e.stopPropagation();
+
+        const rect = cmdEl.getBoundingClientRect();
+        const isBefore = e.clientY - rect.top < rect.height / 2;
+
+        cmdEl.classList.remove("drag-over-before", "drag-over-after");
+        cmdEl.classList.add(isBefore ? "drag-over-before" : "drag-over-after");
+      });
+
+      cmdEl.addEventListener("dragleave", () => {
+        cmdEl.classList.remove("drag-over-before", "drag-over-after");
+      });
+
+      cmdEl.addEventListener("drop", async (e) => {
+        if (!dragPayload || dragPayload.type !== "command") return;
+        e.preventDefault();
+        e.stopPropagation();
+
+        const isBefore = cmdEl.classList.contains("drag-over-before");
+        clearAllDragClasses();
+
+        const payload = dragPayload;
+        dragPayload = null;
+        if (!payload || payload.command.id === cmd.id) return;
+
+        try {
+          const targetGroup = await ensureGroupByPath(node.fullPath);
+
+          // 如果是从其他文件夹拖过来的，先更新后端所属分组
+          if (payload.command.group_id !== targetGroup.id) {
+            await api(`/api/commands/${payload.command.id}`, {
+              method: "PUT",
+              body: {
+                group_id: targetGroup.id,
+                name: payload.command.name,
+                content: payload.command.content,
+                auto_enter: Boolean(payload.command.auto_enter),
+              },
+            });
+          }
+
+          // 重新计算当前文件夹下所有命令的顺序权重
+          const siblings = sortedCommands
+            .map((c) => c.id)
+            .filter((id) => id !== payload.command.id);
+
+          const targetIdx = siblings.indexOf(cmd.id);
+          const insertIdx = isBefore ? targetIdx : targetIdx + 1;
+          siblings.splice(Math.max(0, insertIdx), 0, payload.command.id);
+
+          siblings.forEach((id, idx) => {
+            commandOrderMap[id] = idx * 10;
+          });
+          saveCommandOrder();
+
+          expandedGroups.add(node.fullPath);
+          saveExpandedGroups();
+          await loadGroups();
+          setStatus(`已调整命令顺序：${payload.command.name}`);
+        } catch (err) {
+          reportError(err);
+        }
+      });
+
       const infoEl = document.createElement("div");
       infoEl.className = "tree-cmd-info";
 
       const titleEl = document.createElement("div");
       titleEl.className = "tree-cmd-name";
       titleEl.textContent = `${cmd.auto_enter ? "⚡" : "📝"} ${cmd.name}`;
+
       const previewEl = document.createElement("div");
       previewEl.className = "tree-cmd-preview";
       previewEl.textContent = commandPreview(cmd.content);
@@ -1568,7 +1719,6 @@ function renderFolderNodes(childrenMap, container, depth, keyword) {
         sendCommand(cmd.content, cmd.auto_enter);
       });
 
-      // --- 快捷命令右键菜单 ---
       cmdEl.addEventListener("contextmenu", (e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -1584,6 +1734,8 @@ function renderFolderNodes(childrenMap, container, depth, keyword) {
               if (!confirm(`确定删除快捷命令“${cmd.name}”？`)) return;
               try {
                 await api(`/api/commands/${cmd.id}`, { method: "DELETE" });
+                delete commandOrderMap[cmd.id];
+                saveCommandOrder();
                 await loadGroups();
               } catch (err) {
                 reportError(err);
@@ -1595,6 +1747,7 @@ function renderFolderNodes(childrenMap, container, depth, keyword) {
 
       childrenEl.appendChild(cmdEl);
     }
+
 
     groupEl.append(headerEl, childrenEl);
     container.appendChild(groupEl);
@@ -2120,50 +2273,200 @@ async function start() {
 // 11. Windows CMD 常用命令速查手册 (Help)
 // ----------------------------
 
-const CMD_HELP_DATA = [
-  {
-    category: "📁 目录与文件操作",
-    items: [
-      { cmd: "dir", desc: "列出当前目录下的所有文件和子文件夹", example: "dir /a /o:d" },
-      { cmd: "cd", desc: "切换当前工作目录（跨盘符需加 /d）", example: "cd /d D:\\Projects" },
-      { cmd: "mkdir / md", desc: "创建新文件夹（支持多级目录）", example: "mkdir app\\logs" },
-      { cmd: "copy / xcopy", desc: "复制文件或整个目录树", example: "xcopy src dest /E /I /Y" },
-      { cmd: "del / rmdir", desc: "删除文件（del）或删除整个文件夹（rmdir /s /q）", example: "del /f /q temp.log" },
-      { cmd: "type / more", desc: "查看纯文本文件内容（more 支持分页）", example: "type README.md" },
-      { cmd: "where", desc: "查找可执行文件在系统 PATH 中的安装路径", example: "where python" },
+// ----------------------------
+// 11. 全栈命令行速查手册 (CMD / Linux / Python / MySQL)
+// ----------------------------
+
+const HELP_DOCS = {
+  cmd: {
+    label: "Windows CMD",
+    docTitle: "🌐 微软 CMD 官方文档 ↗",
+    docUrl: "https://microsoft.com",
+    groups: [
+      {
+        category: "📁 目录与文件操作",
+        items: [
+          { cmd: "dir", desc: "列出目录文件与子文件夹（/a 显示隐藏，/s 递归，/o:d 按时间排序）", example: "dir /a /o:d" },
+          { cmd: "cd", desc: "切换当前工作目录（跨盘符切换必须加 /d 参数）", example: "cd /d D:\\Projects" },
+          { cmd: "mkdir / md", desc: "创建新目录（自动递归创建多级不存在的父目录）", example: "mkdir logs\\2026\\app" },
+          { cmd: "xcopy / robocopy", desc: "高效复制整个目录树（/E 含空目录，/I 自动建目录，/Y 静默覆盖）", example: "xcopy src backup /E /I /Y" },
+          { cmd: "del / rmdir", desc: "删除文件（/f 强制，/q 安静）或删除非空文件夹（rmdir /s /q）", example: "rmdir /s /q build" },
+          { cmd: "type / more", desc: "在终端输出纯文本文件内容（more 支持按空格逐页查看）", example: "type .env" },
+          { cmd: "where", desc: "查找命令或可执行文件在系统环境变量 PATH 中的完整路径", example: "where python" },
+          { cmd: "mklink", desc: "创建符号链接或目录联接（/D 目录符号链接，/J 目录联接）", example: "mklink /J link_dir D:\\target_dir" },
+        ],
+      },
+      {
+        category: "🌐 网络诊断与端口排查",
+        items: [
+          { cmd: "netstat", desc: "排查端口占用与网络连接（-a 所有连接，-n 数字IP，-o 显示进程PID）", example: "netstat -ano | findstr :8080" },
+          { cmd: "ipconfig", desc: "查看网卡 IP、子网掩码、网关及 DNS（/flushdns 刷新 DNS 缓存）", example: "ipconfig /all" },
+          { cmd: "ping", desc: "测试网络连通性与丢包延迟（-t 持续测试，-n 指定发包次数）", example: "ping 127.0.0.1 -n 4" },
+          { cmd: "tracert", desc: "追踪数据包到达目标主机经过的每一跳路由与耗时", example: "tracert -d 8.8.8.8" },
+          { cmd: "nslookup", desc: "查询域名的 DNS 解析记录（可指定 DNS 服务器如 223.5.5.5）", example: "nslookup github.com 223.5.5.5" },
+          { cmd: "curl", desc: "测试 HTTP/HTTPS 接口响应头（-I 仅看响应头，-v 显示握手详情）", example: "curl -I http://127.0.0.1:8080" },
+        ],
+      },
+      {
+        category: "⚙️ 进程、服务与系统管理",
+        items: [
+          { cmd: "tasklist", desc: "列出当前运行的所有进程、PID 与内存占用（/svc 显示关联服务）", example: "tasklist | findstr python" },
+          { cmd: "taskkill", desc: "强制终止进程（/F 强制结束，/T 连同子进程一并结束，/IM 按镜像名）", example: "taskkill /F /T /IM python.exe" },
+          { cmd: "systeminfo", desc: "查看系统版本、启动时间、物理内存、CPU 及已安装补丁", example: "systeminfo | findstr /B /C:\"OS\"" },
+          { cmd: "set / setx", desc: "查看/设置当前会话临时环境变量（setx 永久写入用户环境变量）", example: "set PATH" },
+          { cmd: "sc / net", desc: "管理系统后台服务状态（net start 查看运行中服务，sc query 查询服务）", example: "net start" },
+          { cmd: "shutdown", desc: "定时关机或重启（/r 重启，/s 关机，/t 秒数，/a 取消计划）", example: "shutdown /r /t 60" },
+        ],
+      },
+      {
+        category: "🔎 文本检索与管道组合",
+        items: [
+          { cmd: "findstr", desc: "在输出流或文件中搜索关键字（/i 忽略大小写，/n 显示行号，/s 递归目录）", example: "findstr /i /n \"error\" app.log" },
+          { cmd: "&& / || / |", desc: "管道传递输出（|）；前成功才执行后（&&）；前失败才执行后（||）", example: "python --version && pip list" },
+        ],
+      },
     ],
   },
-  {
-    category: "🌐 网络诊断与端口排查",
-    items: [
-      { cmd: "ipconfig", desc: "查看本机 IP 地址、网关及 DNS 配置（/all 显示详情）", example: "ipconfig /all" },
-      { cmd: "ping", desc: "测试与目标主机的网络连通性与延迟（-t 持续测试）", example: "ping 127.0.0.1 -n 4" },
-      { cmd: "netstat", desc: "查看网络连接与端口占用情况（结合 findstr 查指定端口）", example: "netstat -ano | findstr :8080" },
-      { cmd: "tracert", desc: "追踪数据包到达目标主机经过的路由节点", example: "tracert https://microsoft.com" },
-      { cmd: "nslookup", desc: "查询域名对应的 DNS 解析记录", example: "nslookup github.com" },
-      { cmd: "curl", desc: "发送 HTTP/HTTPS 请求测试接口连通性", example: "curl -I http://127.0.0.1:8080" },
+
+  linux: {
+    label: "Linux Shell",
+    docTitle: "🌐 GNU Bash / Linux 手册 ↗",
+    docUrl: "https://gnu.org",
+    groups: [
+      {
+        category: "📁 文件、目录与权限管理",
+        items: [
+          { cmd: "ls", desc: "列出目录内容（-l 详细信息，-a 含隐藏文件，-h 人类可读文件大小）", example: "ls -lah" },
+          { cmd: "cd / pwd", desc: "切换目录（cd - 返回上一次所在目录，cd ~ 回主目录，pwd 显示当前路径）", example: "cd - && pwd" },
+          { cmd: "cp / mv / rm", desc: "复制（cp -r 递归目录）、移动/重命名（mv）、删除（rm -rf 强制递归删除）", example: "cp -rp config.yml config.yml.bak" },
+          { cmd: "find", desc: "按文件名、大小、修改时间精准查找文件（-name 按名，-mtime -1 近24小时）", example: "find /var/log -name \"*.log\" -mtime -1" },
+          { cmd: "chmod / chown", desc: "修改文件权限（755 可执行，644 只读）与所属用户/用户组（-R 递归）", example: "chmod +x deploy.sh && chown -R www:www /app" },
+          { cmd: "tar", desc: "打包与解压（-czvf 压缩为 .tar.gz，-xzvf 解压，-C 指定解压目标目录）", example: "tar -czvf backup.tar.gz ./project" },
+          { cmd: "ln -s", desc: "创建软链接（符号链接，类似 Windows 快捷方式，常用于切换版本）", example: "ln -sfn /opt/python3.11/bin/python3 /usr/local/bin/python" },
+        ],
+      },
+      {
+        category: "📄 文本查看、过滤与三剑客",
+        items: [
+          { cmd: "tail / head", desc: "查看文件末尾/开头内容（tail -f 实时滚动跟踪最新日志，-n 指定行数）", example: "tail -f -n 100 app.log" },
+          { cmd: "grep", desc: "正则文本搜索（-i 忽略大小写，-r 递归目录，-n 行号，-E 扩展正则）", example: "grep -rnE \"ERROR|Exception\" ./logs/" },
+          { cmd: "awk", desc: "按列提取与统计文本数据（-F 指定分隔符，$1 第一列，$NF 最后一列）", example: "awk -F':' '{print $1, $7}' /etc/passwd" },
+          { cmd: "sed", desc: "流式批量替换文本（-i 直接原地修改文件，s/旧/新/g 全局替换）", example: "sed -i 's/DEBUG=True/DEBUG=False/g' .env" },
+          { cmd: "wc / sort / uniq", desc: "统计行数（wc -l）、排序（sort -nr 按数字倒序）、去重计数（uniq -c）", example: "cat access.log | awk '{print $1}' | sort | uniq -c | sort -nr | head -10" },
+        ],
+      },
+      {
+        category: "🖥️ 系统监控、进程与服务",
+        items: [
+          { cmd: "ps / top / htop", desc: "查看进程快照（ps aux）或实时交互监控 CPU 与内存占用（top / htop）", example: "ps -ef | grep python" },
+          { cmd: "kill / pkill", desc: "终止进程（kill -9 PID 强制杀死，pkill -f 按完整命令行匹配批量结束）", example: "pkill -f \"uvicorn main:app\"" },
+          { cmd: "df / du / free", desc: "磁盘分区剩余空间（df -h）、目录占用大小（du -sh *）、内存使用（free -h）", example: "df -h && free -h && du -sh ./*" },
+          { cmd: "systemctl", desc: "管理 systemd 系统服务（start 启动，restart 重启，status 状态，enable 开机自启）", example: "systemctl status nginx --no-pager" },
+          { cmd: "journalctl", desc: "查看 systemd 服务日志（-u 指定服务名，-f 实时跟踪，--since 今天）", example: "journalctl -u nginx -f -n 50" },
+        ],
+      },
+      {
+        category: "🌐 网络排查与远程传输",
+        items: [
+          { cmd: "ss / lsof", desc: "查看监听端口与占用进程（ss -tulpn 极速替代 netstat，lsof -i :8080 查端口）", example: "ss -tulpn | grep 8080" },
+          { cmd: "curl", desc: "测试接口与下载（-s 静默，-o 保存文件，-X POST 发请求，-H 加请求头）", example: "curl -s http://127.0.0" },
+          { cmd: "scp / rsync", desc: "跨服务器安全传输文件（rsync -avz 支持断点续传与增量同步）", example: "rsync -avz --progress ./dist/ user@192.168.1.10:/var/www/" },
+        ],
+      },
     ],
   },
-  {
-    category: "⚙️ 进程与系统管理",
-    items: [
-      { cmd: "tasklist", desc: "列出当前正在运行的所有进程及 PID", example: "tasklist | findstr python" },
-      { cmd: "taskkill", desc: "按进程名或 PID 强制结束进程（/F 强制，/T 含子进程）", example: "taskkill /F /IM python.exe" },
-      { cmd: "systeminfo", desc: "查看操作系统版本、内存、CPU 与补丁详细信息", example: "systeminfo | findstr /B /C:\"OS\"" },
-      { cmd: "set", desc: "查看或临时设置当前终端环境变量", example: "set PATH" },
-      { cmd: "cls", desc: "清空当前终端屏幕内容", example: "cls" },
-      { cmd: "help", desc: "在终端内直接查看某条命令的官方参数帮助", example: "help netstat" },
+
+  python: {
+    label: "Python & Pip",
+    docTitle: "🌐 Python 3 官方文档 ↗",
+    docUrl: "https://python.org",
+    groups: [
+      {
+        category: "🐍 解释器运行与单行调试",
+        items: [
+          { cmd: "python -m", desc: "以模块方式运行标准库或工具（内置 HTTP 静态文件服务器、模块路径定位）", example: "python -m http.server 8000" },
+          { cmd: "python -c", desc: "在命令行直接执行单行 Python 代码片段（快速验证正则、编码或路径）", example: "python -c \"import sys, os; print(sys.version, os.getcwd())\"" },
+          { cmd: "python -i", desc: "执行完脚本后不退出，直接进入交互式 REPL 控制台检查变量状态", example: "python -i main.py" },
+          { cmd: "python -m pdb", desc: "使用 Python 内置命令行调试器逐行断点调试脚本", example: "python -m pdb app.py" },
+          { cmd: "python -m json.tool", desc: "将杂乱压缩的 JSON 字符串或接口响应格式化缩进并高亮输出", example: "curl -s http://127.0.0 | python -m json.tool" },
+        ],
+      },
+      {
+        category: "📦 虚拟环境 (venv) 管理",
+        items: [
+          { cmd: "python -m venv", desc: "在当前项目创建隔离的独立 Python 虚拟环境（推荐命名 .venv）", example: "python -m venv .venv" },
+          { cmd: "激活虚拟环境 (Win)", desc: "在 Windows CMD 下激活当前目录的 .venv 虚拟环境", example: ".venv\\Scripts\\activate.bat" },
+          { cmd: "激活虚拟环境 (Linux)", desc: "在 Linux/macOS Bash 下激活当前目录的 .venv 虚拟环境", example: "source .venv/bin/activate" },
+          { cmd: "deactivate", desc: "退出当前已激活的 Python 虚拟环境，恢复系统全局环境", example: "deactivate" },
+        ],
+      },
+      {
+        category: "🛠️ Pip 包管理与镜像加速",
+        items: [
+          { cmd: "pip install -r", desc: "根据依赖清单批量安装（-U 升级到最新版，--no-cache-dir 跳过缓存）", example: "pip install -r requirements.txt" },
+          { cmd: "pip freeze", desc: "导出当前环境已安装的所有第三方包及精确版本号到 requirements.txt", example: "pip freeze > requirements.txt" },
+          { cmd: "pip list --outdated", desc: "查看所有可升级的过期依赖包及当前版本/最新版本对比", example: "pip list --outdated" },
+          { cmd: "pip show", desc: "查看某个已安装包的详细元数据、安装路径及依赖树关系", example: "pip show fastapi" },
+          { cmd: "pip install -i", desc: "使用国内高速镜像源（清华/阿里云）临时安装依赖包", example: "pip install fastapi uvicorn -i https://tsinghua.edu.cn" },
+        ],
+      },
+      {
+        category: "🚀 常用 Web / 测试 / 打包命令",
+        items: [
+          { cmd: "uvicorn", desc: "启动 FastAPI/ASGI 服务（--reload 代码热重载，--host 0.0.0.0 允许局域网访问）", example: "uvicorn backend.main:app --host 0.0.0.0 --port 8080 --reload" },
+          { cmd: "pytest", desc: "运行自动化单元测试（-v 显示详细用例名，-s 允许打印 print 输出，-k 过滤用例）", example: "pytest -v -s" },
+          { cmd: "pyinstaller", desc: "将 Python 脚本打包为独立单文件可执行程序（-F 单文件，-w 无控制台黑框）", example: "pyinstaller -F -w tray_app.py" },
+        ],
+      },
     ],
   },
-  {
-    category: "🔎 文本过滤与管道组合",
-    items: [
-      { cmd: "findstr", desc: "在输出或文件中按关键字/正则表达式搜索文本", example: "netstat -ano | findstr LISTENING" },
-      { cmd: "> 与 >>", desc: "将命令输出重定向覆盖（>）或追加（>>）保存到文件", example: "ipconfig /all > network.txt" },
-      { cmd: "&& 与 ||", desc: "多条命令顺序执行（&& 前一条成功才执行下一条）", example: "python --version && pip list" },
+
+  mysql: {
+    label: "MySQL 数据库",
+    docTitle: "🌐 MySQL 8.0 官方手册 ↗",
+    docUrl: "https://mysql.com",
+    groups: [
+      {
+        category: "🔌 命令行连接与备份恢复",
+        items: [
+          { cmd: "mysql -u -p", desc: "连接 MySQL 服务器（-h 主机，-P 端口，--default-character-set=utf8mb4 防乱码）", example: "mysql -h 127.0.0.1 -P 3306 -u root -p --default-character-set=utf8mb4" },
+          { cmd: "mysql -e", desc: "不进入交互模式，直接在命令行执行单条 SQL 语句并输出结果", example: "mysql -u root -p -e \"SHOW DATABASES;\"" },
+          { cmd: "mysqldump (备份)", desc: "导出完整数据库结构与数据（--single-transaction 保证 InnoDB 热备不锁表）", example: "mysqldump -u root -p --single-transaction --routines --triggers mydb > mydb_backup.sql" },
+          { cmd: "mysql < (恢复)", desc: "将本地 .sql 备份脚本导入还原到指定数据库中", example: "mysql -u root -p mydb < mydb_backup.sql" },
+        ],
+      },
+      {
+        category: "🗄️ 数据库与表结构操作 (DDL)",
+        items: [
+          { cmd: "SHOW DATABASES / TABLES", desc: "查看所有数据库、当前库所有表、或查看建表完整语句（SHOW CREATE TABLE）", example: "SHOW TABLES; DESC users;" },
+          { cmd: "CREATE DATABASE", desc: "创建支持完整 Emoji 与中文的 utf8mb4 编码数据库", example: "CREATE DATABASE app_db DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;" },
+          { cmd: "ALTER TABLE", desc: "在线修改表结构（新增字段 ADD COLUMN、添加普通/唯一索引 ADD INDEX）", example: "ALTER TABLE users ADD COLUMN status TINYINT NOT NULL DEFAULT 1 COMMENT '状态', ADD INDEX idx_status (status);" },
+          { cmd: "SHOW INDEX", desc: "查看数据表已建立的所有索引及基数（Cardinality）分布情况", example: "SHOW INDEX FROM users;" },
+        ],
+      },
+      {
+        category: "📝 数据增删改查与聚合 (DML)",
+        items: [
+          { cmd: "SELECT 分页与排序", desc: "条件查询、多字段排序与分页限制（生产环境务必指定具体字段避免 SELECT *）", example: "SELECT id, username, created_at FROM users WHERE status = 1 ORDER BY id DESC LIMIT 0, 20;" },
+          { cmd: "GROUP BY + HAVING", desc: "按维度分组聚合统计（COUNT/SUM/AVG），并用 HAVING 过滤分组结果", example: "SELECT status, COUNT(*) AS total FROM orders GROUP BY status HAVING total > 10;" },
+          { cmd: "INSERT ... ON DUPLICATE", desc: "插入数据，若主键或唯一索引冲突则自动转为更新操作（Upsert）", example: "INSERT INTO settings (k, v) VALUES ('theme', 'dark') ON DUPLICATE KEY UPDATE v = VALUES(v);" },
+          { cmd: "UPDATE / DELETE (安全)", desc: "批量更新或删除记录（执行前强烈建议先用相同 WHERE 条件 SELECT 验证行数）", example: "UPDATE users SET status = 0 WHERE last_login < '2025-01-01' LIMIT 100;" },
+        ],
+      },
+      {
+        category: "🚀 性能调优、锁排查与权限",
+        items: [
+          { cmd: "EXPLAIN", desc: "分析慢查询 SQL 的执行计划（重点关注 type 是否为 ALL 全表扫描、key 是否命中索引）", example: "EXPLAIN SELECT * FROM orders WHERE user_id = 10086;" },
+          { cmd: "SHOW PROCESSLIST", desc: "查看当前所有活跃连接、正在执行的 SQL 及锁等待状态（KILL ID 可终止慢查询）", example: "SHOW FULL PROCESSLIST;" },
+          { cmd: "慢查询与连接数配置", desc: "查看最大连接数上限、当前并发连接数以及慢查询日志开关状态", example: "SHOW VARIABLES LIKE 'max_connections'; SHOW STATUS LIKE 'Threads_connected';" },
+          { cmd: "CREATE USER & GRANT", desc: "创建指定网段访问账号并授予特定数据库读写权限（MySQL 8.0+ 标准语法）", example: "CREATE USER 'app'@'%' IDENTIFIED BY 'StrongPass123!'; GRANT SELECT, INSERT, UPDATE, DELETE ON app_db.* TO 'app'@'%'; FLUSH PRIVILEGES;" },
+        ],
+      },
     ],
   },
-];
+};
+
+let currentHelpTab = "cmd";
 
 function renderHelpCommands(keyword = "") {
   const container = $("#helpCommandList");
@@ -2171,82 +2474,124 @@ function renderHelpCommands(keyword = "") {
   container.replaceChildren();
 
   const q = keyword.trim().toLowerCase();
+  const isGlobal = $("#helpGlobalSearch") ? $("#helpGlobalSearch").checked && q.length > 0 : false;
 
-  for (const group of CMD_HELP_DATA) {
-    const matched = q
-      ? group.items.filter(
-          (item) =>
-            item.cmd.toLowerCase().includes(q) ||
-            item.desc.toLowerCase().includes(q) ||
-            item.example.toLowerCase().includes(q),
-        )
-      : group.items;
+  const tabConfig = HELP_DOCS[currentHelpTab] || HELP_DOCS.cmd;
+  const docLink = $("#helpOfficialLink");
+  if (docLink) {
+    docLink.textContent = tabConfig.docTitle;
+    docLink.href = tabConfig.docUrl;
+  }
 
-    if (!matched.length) continue;
+  document.querySelectorAll(".help-tab-btn").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.tab === currentHelpTab);
+  });
 
-    const section = document.createElement("div");
-    section.style.cssText =
-      "background: var(--panel-dark); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px;";
+  const targetTabs = isGlobal ? Object.keys(HELP_DOCS) : [currentHelpTab];
 
-    const title = document.createElement("div");
-    title.style.cssText =
-      "font-weight: 700; font-size: 14px; color: var(--accent-soft, #548af7); margin-bottom: 8px;";
-    title.textContent = group.category;
-    section.appendChild(title);
+  for (const tabKey of targetTabs) {
+    const doc = HELP_DOCS[tabKey];
+    if (!doc) continue;
 
-    for (const item of matched) {
-      const row = document.createElement("div");
-      row.style.cssText =
-        "display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 0; border-top: 1px solid rgba(57, 59, 64, 0.5);";
+    for (const group of doc.groups) {
+      const matched = q
+        ? group.items.filter(
+            (item) =>
+              item.cmd.toLowerCase().includes(q) ||
+              item.desc.toLowerCase().includes(q) ||
+              item.example.toLowerCase().includes(q) ||
+              group.category.toLowerCase().includes(q)
+          )
+        : group.items;
 
-      const left = document.createElement("div");
-      left.style.cssText = "flex: 1; min-width: 0;";
+      if (!matched.length) continue;
 
-      const topLine = document.createElement("div");
-      topLine.style.cssText = "display: flex; align-items: center; gap: 8px; flex-wrap: wrap;";
+      const section = document.createElement("div");
+      section.style.cssText =
+        "background: var(--panel-dark); border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px;";
 
-      const cmdCode = document.createElement("code");
-      cmdCode.style.cssText =
-        "font-family: var(--font-mono); font-weight: 700; color: #e5c07b; background: var(--bg); padding: 2px 6px; border-radius: 4px;";
-      cmdCode.textContent = item.cmd;
+      const title = document.createElement("div");
+      title.style.cssText =
+        "font-weight: 700; font-size: 14px; color: var(--accent-soft, #548af7); margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center;";
+      title.textContent = isGlobal ? `[${doc.label}] ${group.category}` : group.category;
+      section.appendChild(title);
 
-      const descSpan = document.createElement("span");
-      descSpan.style.cssText = "font-size: 13px; color: var(--text);";
-      descSpan.textContent = item.desc;
+      for (const item of matched) {
+        const row = document.createElement("div");
+        row.style.cssText =
+          "display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid rgba(57, 59, 64, 0.5);";
 
-      topLine.append(cmdCode, descSpan);
+        const left = document.createElement("div");
+        left.style.cssText = "flex: 1; min-width: 0;";
 
-      const exLine = document.createElement("div");
-      exLine.style.cssText =
-        "margin-top: 4px; font-family: var(--font-mono); font-size: 12px; color: #6aab73;";
-      exLine.textContent = `示例: ${item.example}`;
+        const topLine = document.createElement("div");
+        topLine.style.cssText = "display: flex; align-items: center; gap: 8px; flex-wrap: wrap;";
 
-      left.append(topLine, exLine);
+        const cmdCode = document.createElement("code");
+        cmdCode.style.cssText =
+          "font-family: var(--font-mono); font-weight: 700; color: #e5c07b; background: var(--bg); padding: 2px 7px; border-radius: 4px; border: 1px solid var(--border);";
+        cmdCode.textContent = item.cmd;
 
-      const fillBtn = document.createElement("button");
-      fillBtn.className = "btn small";
-      fillBtn.style.flexShrink = "0";
-      fillBtn.textContent = "📋 填入终端";
-      fillBtn.title = "填充到当前终端（不自动回车）";
-      fillBtn.addEventListener("click", () => {
-        closeDialog("helpDialog");
-        sendCommand(item.example, false);
-      });
+        const descSpan = document.createElement("span");
+        descSpan.style.cssText = "font-size: 13px; color: var(--text);";
+        descSpan.textContent = item.desc;
 
-      row.append(left, fillBtn);
-      section.appendChild(row);
+        topLine.append(cmdCode, descSpan);
+
+        const exLine = document.createElement("div");
+        exLine.style.cssText =
+          "margin-top: 5px; font-family: var(--font-mono); font-size: 12px; color: #6aab73; word-break: break-all;";
+        exLine.textContent = `$ ${item.example}`;
+
+        left.append(topLine, exLine);
+
+        const btnGroup = document.createElement("div");
+        btnGroup.style.cssText = "display: flex; gap: 6px; flex-shrink: 0;";
+
+        const fillBtn = document.createElement("button");
+        fillBtn.className = "btn small";
+        fillBtn.textContent = "📋 填入";
+        fillBtn.title = "填充到当前终端输入框（不自动回车）";
+        fillBtn.addEventListener("click", () => {
+          closeDialog("helpDialog");
+          sendCommand(item.example, false);
+        });
+
+        const runBtn = document.createElement("button");
+        runBtn.className = "btn small";
+        runBtn.style.color = "#6aab73";
+        runBtn.textContent = "⚡ 运行";
+        runBtn.title = "立即发送到当前终端并回车执行";
+        runBtn.addEventListener("click", () => {
+          closeDialog("helpDialog");
+          sendCommand(item.example, true);
+        });
+
+        btnGroup.append(fillBtn, runBtn);
+        row.append(left, btnGroup);
+        section.appendChild(row);
+      }
+
+      container.appendChild(section);
     }
-
-    container.appendChild(section);
   }
 
   if (!container.children.length) {
     const empty = document.createElement("p");
     empty.className = "hint";
-    empty.textContent = "未找到匹配的命令，可点击右上角前往微软官方文档检索。";
+    empty.style.padding = "12px";
+    empty.textContent = "未找到匹配的命令，可点击右上角按钮前往官方文档检索。";
     container.appendChild(empty);
   }
 }
+
+document.querySelectorAll(".help-tab-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    currentHelpTab = btn.dataset.tab || "cmd";
+    const keyword = $("#helpSearchInput") ? $("#helpSearchInput").value : "";
+    renderHelpCommands(keyword);
+  });
+});
 
 if ($("#helpButton")) {
   $("#helpButton").addEventListener("click", () => {
@@ -2263,4 +2608,12 @@ if ($("#helpSearchInput")) {
   });
 }
 
+if ($("#helpGlobalSearch")) {
+  $("#helpGlobalSearch").addEventListener("change", () => {
+    const keyword = $("#helpSearchInput") ? $("#helpSearchInput").value : "";
+    renderHelpCommands(keyword);
+  });
+}
+
 start();
+
