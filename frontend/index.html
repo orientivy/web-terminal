@@ -322,8 +322,7 @@
     }
 
     .tree-children {
-      display: none;
-      padding-left: 14px;
+      display: none; 
       margin-top: 2px;
     }
 
@@ -868,6 +867,28 @@
       <button class="btn" data-close="commandDialog">取消</button>
 
       <button id="saveCommandButton" class="btn primary">保存</button>
+    </div>
+  </dialog>
+  <!-- 新建/重命名分组弹窗 -->
+    <!-- 新建/重命名文件夹弹窗（支持多层目录） -->
+  <dialog id="groupDialog" style="width: min(460px, 92vw);">
+    <div class="dialog-header">
+      <h2 id="groupDialogTitle">新建文件夹</h2>
+      <button class="btn small" data-close="groupDialog">关闭</button>
+    </div>
+    <div class="dialog-body">
+      <label class="field" id="groupParentField">
+        <span>上级文件夹</span>
+        <select id="groupParentSelect"></select>
+      </label>
+      <label class="field">
+        <span>文件夹名称</span>
+        <input id="groupNameInput" type="text" maxlength="40" placeholder="例如：生产环境、Docker 集群" />
+      </label>
+    </div>
+    <div class="dialog-footer">
+      <button class="btn" data-close="groupDialog">取消</button>
+      <button id="saveGroupButton" class="btn primary">保存</button>
     </div>
   </dialog>
 

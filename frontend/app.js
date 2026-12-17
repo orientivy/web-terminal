@@ -16,6 +16,8 @@ const state = {
     logo: "",
   },
   editingCommandId: null,
+  editingGroupId: null,
+
   history: loadHistory(),
 };
 
@@ -156,11 +158,17 @@ async function api(path, options = {}) {
 
   if (!response.ok) {
     const detail = result && result.detail;
+    if (Array.isArray(detail) && detail.length > 0) {
+      const first = detail[0];
+      const field = Array.isArray(first.loc) ? first.loc.slice(1).join(".") : "";
+      throw new Error(`参数校验失败 [${field}]：${first.msg}`);
+    }
     throw new Error(typeof detail === "string" ? detail : `请求失败：${response.status}`);
   }
 
   return result;
 }
+
 
 function reportError(error) {
   console.error(error);
@@ -578,11 +586,9 @@ function createPane(index) {
     const chunk = writeBuffer;
     writeBuffer = "";
     term.write(highlightTerminalOutput(chunk), () => {
-      pane.term.scrollToBottom();
       positionGhost(pane);
     });
   }
-
 
   function enqueueOutput(text) {
     writeBuffer += text;
@@ -849,7 +855,7 @@ if ($("#settingsButton")) $("#settingsButton").addEventListener("click", openSet
 if ($("#saveSettingsButton")) {
   $("#saveSettingsButton").addEventListener("click", async () => {
     try {
-      const title = $("#settingsTitle").value.trim();
+      const title = $("#settingsTitle").value.trim() || "Web Terminal";
       const file = $("#settingsLogoFile").files[0];
       let logo = $("#settingsLogoUrl").value.trim();
 
@@ -888,29 +894,101 @@ if ($("#saveSettingsButton")) {
 // 7. 快捷命令（同时兼容顶部/底部栏与 Xshell 侧边栏）
 // ----------------------------
 
+// ----------------------------
+// 7. 多层文件夹快捷命令树 (Xshell / PyCharm 风格)
+// ----------------------------
+
 function commandPreview(content) {
   return content.replace(/\s+/g, " ").trim();
 }
 
+// 规范化路径（去除首尾斜杠）
+function normalizePath(path) {
+  return String(path || "")
+    .split("/")
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .join("/");
+}
+
+// 获取所有文件夹的完整路径列表（包含隐式中间父目录），按层级排序
+function getAllFolderPaths() {
+  const pathSet = new Set();
+  for (const g of state.groups) {
+    const parts = normalizePath(g.name).split("/").filter(Boolean);
+    let acc = "";
+    for (const part of parts) {
+      acc = acc ? `${acc}/${part}` : part;
+      pathSet.add(acc);
+    }
+  }
+  return [...pathSet].sort((a, b) => a.localeCompare(b, "zh-CN"));
+}
+
+// 填充层级下拉框（支持缩进显示多层目录）
 function fillGroupSelect(select, selectedId = null) {
   if (!select) return;
   select.replaceChildren();
-  for (const group of state.groups) {
+
+  const sorted = [...state.groups].sort((a, b) =>
+    normalizePath(a.name).localeCompare(normalizePath(b.name), "zh-CN")
+  );
+
+  for (const group of sorted) {
+    const parts = normalizePath(group.name).split("/");
+    const depth = parts.length - 1;
+    const indent = depth > 0 ? "　".repeat(depth) + "└─ " : "";
     const option = document.createElement("option");
     option.value = String(group.id);
-    option.textContent = group.name;
+    option.textContent = `${indent}${parts[parts.length - 1]}`;
+    option.title = group.name;
     select.appendChild(option);
   }
+
   if (selectedId !== null) {
     select.value = String(selectedId);
   }
 }
 
-let expandedGroups = new Set(JSON.parse(localStorage.getItem("xshell-expanded-groups") || "[]"));
-let isFirstGroupLoad = localStorage.getItem("xshell-expanded-groups") === null;
+// 填充“上级父文件夹”下拉框
+function fillParentFolderSelect(selectedParentPath = "", excludePrefix = "") {
+  const select = $("#groupParentSelect");
+  if (!select) return;
+  select.replaceChildren();
+
+  const rootOpt = document.createElement("option");
+  rootOpt.value = "";
+  rootOpt.textContent = "📁 （创建根文件夹）";
+  select.appendChild(rootOpt);
+
+  for (const fullPath of getAllFolderPaths()) {
+    // 移动/重命名时，不能把自己或自己的子目录选为父目录
+    if (
+      excludePrefix &&
+      (fullPath === excludePrefix || fullPath.startsWith(`${excludePrefix}/`))
+    ) {
+      continue;
+    }
+    const parts = fullPath.split("/");
+    const depth = parts.length - 1;
+    const indent = "　".repeat(depth + 1) + "└─ ";
+    const opt = document.createElement("option");
+    opt.value = fullPath;
+    opt.textContent = `${indent}${parts[parts.length - 1]}`;
+    select.appendChild(opt);
+  }
+
+  select.value = selectedParentPath;
+}
+
+// 记录已展开的文件夹路径（使用路径字符串，支持任意深度记忆）
+let expandedGroups = new Set(
+  JSON.parse(localStorage.getItem("xshell-expanded-paths") || "[]")
+);
+let isFirstGroupLoad = localStorage.getItem("xshell-expanded-paths") === null;
 
 function saveExpandedGroups() {
-  localStorage.setItem("xshell-expanded-groups", JSON.stringify([...expandedGroups]));
+  localStorage.setItem("xshell-expanded-paths", JSON.stringify([...expandedGroups]));
 }
 
 const xshellSidebar = $("#xshellSidebar");
@@ -958,36 +1036,86 @@ function showContextMenu(x, y, items) {
   contextMenu.style.top = `${Math.max(4, Math.min(y, window.innerHeight - rect.height - 8))}px`;
 }
 
-function renderSidebarTree() {
-  if (!sidebarTree) return;
-  sidebarTree.replaceChildren();
-  const keyword = sidebarSearchInput ? sidebarSearchInput.value.trim().toLowerCase() : "";
+// 确保某个路径对应的后端 group 存在（若为虚拟中间目录则自动创建并返回其 group 对象）
+async function ensureGroupByPath(fullPath) {
+  const clean = normalizePath(fullPath);
+  let existing = state.groups.find((g) => normalizePath(g.name) === clean);
+  if (existing) return existing;
 
-  if (isFirstGroupLoad && state.groups.length > 0) {
-    state.groups.forEach((g) => expandedGroups.add(g.id));
-    isFirstGroupLoad = false;
-    saveExpandedGroups();
-  }
+  const created = await api("/api/groups", {
+    method: "POST",
+    body: { name: clean },
+  });
+  await loadGroups();
+  return created;
+}
+
+// 将扁平的 state.groups 构建成多层树节点结构
+function buildFolderTree(keyword = "") {
+  const root = { children: new Map(), commands: [] };
 
   for (const group of state.groups) {
+    const cleanPath = normalizePath(group.name);
+    if (!cleanPath) continue;
+
     const matchedCommands = keyword
       ? group.commands.filter(
           (cmd) =>
             cmd.name.toLowerCase().includes(keyword) ||
-            cmd.content.toLowerCase().includes(keyword),
+            cmd.content.toLowerCase().includes(keyword)
         )
       : group.commands;
 
-    if (keyword && matchedCommands.length === 0 && !group.name.toLowerCase().includes(keyword)) {
+    const pathMatches = keyword && cleanPath.toLowerCase().includes(keyword);
+    if (keyword && matchedCommands.length === 0 && !pathMatches) {
       continue;
     }
 
+    const parts = cleanPath.split("/");
+    let current = root;
+    let accPath = "";
+
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i];
+      accPath = accPath ? `${accPath}/${part}` : part;
+
+      if (!current.children.has(part)) {
+        current.children.set(part, {
+          shortName: part,
+          fullPath: accPath,
+          groupId: null,
+          children: new Map(),
+          commands: [],
+        });
+      }
+      current = current.children.get(part);
+
+      if (i === parts.length - 1) {
+        current.groupId = group.id;
+        current.commands.push(...matchedCommands);
+      }
+    }
+  }
+
+  return root;
+}
+
+// 递归渲染多层文件夹与快捷命令
+function renderFolderNodes(childrenMap, container, depth, keyword) {
+  const sortedNodes = [...childrenMap.values()].sort((a, b) =>
+    a.shortName.localeCompare(b.shortName, "zh-CN")
+  );
+
+  for (const node of sortedNodes) {
+    const isExpanded = keyword ? true : expandedGroups.has(node.fullPath);
+
     const groupEl = document.createElement("div");
-    const isExpanded = keyword ? true : expandedGroups.has(group.id);
     groupEl.className = `tree-group ${isExpanded ? "expanded" : ""}`;
 
     const headerEl = document.createElement("div");
     headerEl.className = "tree-group-header";
+    headerEl.style.paddingLeft = `${8 + depth * 14}px`;
+    headerEl.title = node.fullPath;
 
     const arrowEl = document.createElement("span");
     arrowEl.className = "tree-arrow";
@@ -998,44 +1126,52 @@ function renderSidebarTree() {
 
     const nameEl = document.createElement("span");
     nameEl.className = "tree-group-name";
-    nameEl.textContent = group.name;
+    nameEl.textContent = node.shortName;
 
     const countEl = document.createElement("span");
     countEl.className = "tree-group-count";
-    countEl.textContent = String(matchedCommands.length);
+    const totalItems = node.commands.length + node.children.size;
+    countEl.textContent = String(totalItems);
 
     headerEl.append(arrowEl, folderIcon, nameEl, countEl);
 
+    // 左键点击展开/折叠当前层
     headerEl.addEventListener("click", () => {
-      if (expandedGroups.has(group.id)) {
-        expandedGroups.delete(group.id);
+      if (expandedGroups.has(node.fullPath)) {
+        expandedGroups.delete(node.fullPath);
       } else {
-        expandedGroups.add(group.id);
+        expandedGroups.add(node.fullPath);
       }
       saveExpandedGroups();
       renderSidebarTree();
     });
 
+    // 右键点击文件夹：支持新建子文件夹、在此新建命令、重命名/移动、级联删除
     headerEl.addEventListener("contextmenu", (e) => {
       e.preventDefault();
       e.stopPropagation();
       showContextMenu(e.clientX, e.clientY, [
         {
-          label: "⚡ 在此分组新建命令",
+          label: "📁+ 新建子文件夹",
           action: () => {
-            expandedGroups.add(group.id);
+            expandedGroups.add(node.fullPath);
             saveExpandedGroups();
-            openCommandDialog({ group_id: group.id, name: "", content: "", auto_enter: true });
+            openGroupDialog(null, node.fullPath);
           },
         },
         {
-          label: "✏️ 重命名分组",
+          label: "⚡ 在此文件夹新建命令",
           action: async () => {
-            const newName = prompt("重命名分组：", group.name);
-            if (!newName || !newName.trim()) return;
             try {
-              await api(`/api/groups/${group.id}`, { method: "PUT", body: { name: newName.trim() } });
-              await loadGroups();
+              expandedGroups.add(node.fullPath);
+              saveExpandedGroups();
+              const targetGroup = await ensureGroupByPath(node.fullPath);
+              openCommandDialog({
+                group_id: targetGroup.id,
+                name: "",
+                content: "",
+                auto_enter: true,
+              });
             } catch (err) {
               reportError(err);
             }
@@ -1043,15 +1179,32 @@ function renderSidebarTree() {
         },
         "divider",
         {
-          label: "🗑️ 删除此分组",
+          label: "✏️ 重命名 / 移动文件夹",
+          action: () => openGroupDialog({ fullPath: node.fullPath }),
+        },
+        {
+          label: "🗑️ 删除此文件夹 (含子项)",
           danger: true,
           action: async () => {
-            if (!confirm(`确定删除分组“${group.name}”及其下所有快捷命令？`)) return;
+            if (!confirm(`确定删除文件夹“${node.fullPath}”及其下所有子文件夹和快捷命令？`)) {
+              return;
+            }
             try {
-              await api(`/api/groups/${group.id}`, { method: "DELETE" });
-              expandedGroups.delete(group.id);
+              const toDelete = state.groups.filter((g) => {
+                const p = normalizePath(g.name);
+                return p === node.fullPath || p.startsWith(`${node.fullPath}/`);
+              });
+              for (const g of toDelete) {
+                await api(`/api/groups/${g.id}`, { method: "DELETE" });
+              }
+              for (const p of [...expandedGroups]) {
+                if (p === node.fullPath || p.startsWith(`${node.fullPath}/`)) {
+                  expandedGroups.delete(p);
+                }
+              }
               saveExpandedGroups();
               await loadGroups();
+              setStatus(`已删除文件夹：${node.shortName}`);
             } catch (err) {
               reportError(err);
             }
@@ -1063,12 +1216,20 @@ function renderSidebarTree() {
     const childrenEl = document.createElement("div");
     childrenEl.className = "tree-children";
 
-    for (const cmd of matchedCommands) {
+    // 1. 先递归渲染子文件夹
+    if (node.children.size > 0) {
+      renderFolderNodes(node.children, childrenEl, depth + 1, keyword);
+    }
+
+    // 2. 再渲染当前文件夹下的快捷命令
+    for (const cmd of node.commands) {
       const cmdEl = document.createElement("div");
       cmdEl.className = "tree-cmd";
+      cmdEl.style.paddingLeft = `${18 + depth * 14}px`;
       cmdEl.title = `${cmd.name}\n指令：${cmd.content}`;
 
       const infoEl = document.createElement("div");
+
       infoEl.className = "tree-cmd-info";
 
       const titleEl = document.createElement("div");
@@ -1114,165 +1275,137 @@ function renderSidebarTree() {
     }
 
     groupEl.append(headerEl, childrenEl);
-    sidebarTree.appendChild(groupEl);
+    container.appendChild(groupEl);
   }
 }
 
-function renderGroupBar() {
-  const groupBar = $("#groupBar");
-  if (!groupBar) return;
-  groupBar.replaceChildren();
+function renderSidebarTree() {
+  if (!sidebarTree) return;
+  sidebarTree.replaceChildren();
+  const keyword = sidebarSearchInput ? sidebarSearchInput.value.trim().toLowerCase() : "";
 
-  for (const group of state.groups) {
-    const item = document.createElement("div");
-    item.className = "group-item";
-
-    const button = document.createElement("button");
-    button.className = "btn small";
-    button.textContent = `📁 ${group.name}`;
-
-    const menu = document.createElement("div");
-    menu.className = "group-menu";
-
-    let closeTimer = null;
-    const open = () => {
-      clearTimeout(closeTimer);
-      item.classList.add("open");
-    };
-    const scheduleClose = () => {
-      clearTimeout(closeTimer);
-      closeTimer = setTimeout(() => item.classList.remove("open"), 250);
-    };
-
-    item.addEventListener("mouseenter", open);
-    item.addEventListener("mouseleave", scheduleClose);
-    button.addEventListener("click", () => item.classList.toggle("open"));
-
-    for (const command of group.commands) {
-      const commandButton = document.createElement("button");
-      commandButton.className = "command-item";
-
-      const title = document.createElement("div");
-      title.className = "command-title";
-
-      const nameSpan = document.createElement("span");
-      nameSpan.textContent = command.name;
-
-      const enterSpan = document.createElement("span");
-      enterSpan.className = "muted";
-      enterSpan.textContent = command.auto_enter ? "自动回车" : "仅填充";
-
-      title.append(nameSpan, enterSpan);
-
-      const preview = document.createElement("div");
-      preview.className = "command-preview";
-	  preview.textContent = commandPreview(command.content);
-
-      commandButton.append(title, preview);
-      commandButton.addEventListener("click", () => {
-        item.classList.remove("open");
-        sendCommand(command.content, command.auto_enter);
-      });
-      menu.appendChild(commandButton);
-    }
-
-    item.append(button, menu);
-    groupBar.appendChild(item);
+  if (isFirstGroupLoad && state.groups.length > 0) {
+    getAllFolderPaths().forEach((p) => expandedGroups.add(p));
+    isFirstGroupLoad = false;
+    saveExpandedGroups();
   }
+
+  const tree = buildFolderTree(keyword);
+  renderFolderNodes(tree.children, sidebarTree, 0, keyword);
 }
 
-function renderManager() {
-  const list = $("#managerList");
-  if (!list) return;
-  list.replaceChildren();
-
-  for (const group of state.groups) {
-    const box = document.createElement("div");
-    box.className = "manager-group";
-
-    const groupRow = document.createElement("div");
-    groupRow.className = "manager-row";
-
-    const name = document.createElement("strong");
-    name.textContent = `📁 ${group.name}`;
-
-    const rename = document.createElement("button");
-    rename.className = "btn small";
-    rename.textContent = "重命名";
-    rename.addEventListener("click", async () => {
-      const newName = prompt("分组名称", group.name);
-      if (newName === null) return;
-      try {
-        await api(`/api/groups/${group.id}`, { method: "PUT", body: { name: newName } });
-        await loadGroups();
-      } catch (error) {
-        reportError(error);
-      }
-    });
-
-    const remove = document.createElement("button");
-    remove.className = "btn small danger";
-    remove.textContent = "删除分组";
-    remove.addEventListener("click", async () => {
-      if (!confirm(`删除分组“${group.name}”及其所有命令？`)) return;
-      try {
-        await api(`/api/groups/${group.id}`, { method: "DELETE" });
-        await loadGroups();
-      } catch (error) {
-        reportError(error);
-      }
-    });
-
-    groupRow.append(name, rename, remove);
-    box.appendChild(groupRow);
-
-    for (const command of group.commands) {
-      const row = document.createElement("div");
-      row.className = "manager-row";
-
-      const commandName = document.createElement("span");
-      commandName.textContent = command.name;
-
-      const preview = document.createElement("span");
-      preview.className = "preview";
-      preview.textContent = commandPreview(command.content);
-
-      const edit = document.createElement("button");
-      edit.className = "btn small";
-      edit.textContent = "编辑";
-      edit.addEventListener("click", () => openCommandDialog(command));
-
-      const deleteButton = document.createElement("button");
-      deleteButton.className = "btn small danger";
-      deleteButton.textContent = "删除";
-      deleteButton.addEventListener("click", async () => {
-        if (!confirm(`删除快捷命令“${command.name}”？`)) return;
-        try {
-          await api(`/api/commands/${command.id}`, { method: "DELETE" });
-          await loadGroups();
-        } catch (error) {
-          reportError(error);
-        }
-      });
-
-      row.append(commandName, preview, edit, deleteButton);
-      box.appendChild(row);
-    }
-
-    list.appendChild(box);
-  }
-}
+function renderGroupBar() {}
+function renderManager() {}
 
 async function loadGroups() {
   state.groups = await api("/api/groups");
   renderSidebarTree();
-  renderGroupBar();
-  renderManager();
 
   const editorGroup = $("#editorGroup");
   if (editorGroup) {
     fillGroupSelect(editorGroup, editorGroup.value || null);
   }
+}
+
+// 自定义文件夹弹窗（支持新建顶级/子文件夹、重命名、跨目录移动）
+function openGroupDialog(target = null, defaultParentPath = "") {
+  const isEdit = Boolean(target && target.fullPath);
+  state.editingGroupPath = isEdit ? target.fullPath : null;
+
+  $("#groupDialogTitle").textContent = isEdit
+    ? "重命名 / 移动文件夹"
+    : defaultParentPath
+    ? "新建子文件夹"
+    : "新建文件夹";
+
+  if (isEdit) {
+    const parts = target.fullPath.split("/");
+    const shortName = parts.pop();
+    const parentPath = parts.join("/");
+    fillParentFolderSelect(parentPath, target.fullPath);
+    $("#groupNameInput").value = shortName;
+  } else {
+    fillParentFolderSelect(defaultParentPath, "");
+    $("#groupNameInput").value = "";
+  }
+
+  showDialog($("#groupDialog"));
+  $("#groupNameInput").focus();
+  $("#groupNameInput").select();
+}
+
+async function submitGroupDialog() {
+  try {
+    const rawName = $("#groupNameInput").value.trim().replace(/\//g, "-");
+    if (!rawName) {
+      throw new Error("请输入文件夹名称");
+    }
+
+    const parentPath = $("#groupParentSelect") ? $("#groupParentSelect").value : "";
+    const newFullPath = parentPath ? `${parentPath}/${rawName}` : rawName;
+    const oldFullPath = state.editingGroupPath;
+
+    if (!oldFullPath) {
+      await ensureGroupByPath(newFullPath);
+      if (parentPath) expandedGroups.add(parentPath);
+      expandedGroups.add(newFullPath);
+      saveExpandedGroups();
+      await loadGroups();
+      closeDialog("groupDialog");
+      setStatus(`已创建文件夹：${newFullPath}`);
+    } else if (oldFullPath !== newFullPath) {
+      const affected = state.groups.filter((g) => {
+        const p = normalizePath(g.name);
+        return p === oldFullPath || p.startsWith(`${oldFullPath}/`);
+      });
+
+      if (affected.length === 0) {
+        await ensureGroupByPath(newFullPath);
+      } else {
+        for (const g of affected) {
+          const p = normalizePath(g.name);
+          const updatedPath = newFullPath + p.slice(oldFullPath.length);
+          await api(`/api/groups/${g.id}`, {
+            method: "PUT",
+            body: { name: updatedPath },
+          });
+        }
+      }
+
+      const nextExpanded = new Set();
+      for (const p of expandedGroups) {
+        if (p === oldFullPath || p.startsWith(`${oldFullPath}/`)) {
+          nextExpanded.add(newFullPath + p.slice(oldFullPath.length));
+        } else {
+          nextExpanded.add(p);
+        }
+      }
+      if (parentPath) nextExpanded.add(parentPath);
+      expandedGroups = nextExpanded;
+      saveExpandedGroups();
+
+      await loadGroups();
+      closeDialog("groupDialog");
+      setStatus(`文件夹已更新为：${newFullPath}`);
+    } else {
+      closeDialog("groupDialog");
+    }
+  } catch (error) {
+    reportError(error);
+  }
+}
+
+if ($("#saveGroupButton")) {
+  $("#saveGroupButton").addEventListener("click", submitGroupDialog);
+}
+
+if ($("#groupNameInput")) {
+  $("#groupNameInput").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      submitGroupDialog();
+    }
+  });
 }
 
 if ($("#toggleSidebarBtn") && xshellSidebar) {
@@ -1308,20 +1441,7 @@ if ($("#sidebarResizer") && xshellSidebar) {
 }
 
 if ($("#sidebarAddGroupBtn")) {
-  $("#sidebarAddGroupBtn").addEventListener("click", async () => {
-    const name = prompt("请输入新分组名称：");
-    if (!name || !name.trim()) return;
-    try {
-      const created = await api("/api/groups", { method: "POST", body: { name: name.trim() } });
-      if (created && created.id) {
-        expandedGroups.add(created.id);
-        saveExpandedGroups();
-      }
-      await loadGroups();
-    } catch (error) {
-      reportError(error);
-    }
-  });
+  $("#sidebarAddGroupBtn").addEventListener("click", () => openGroupDialog());
 }
 
 if ($("#sidebarAddCmdBtn")) {
@@ -1333,7 +1453,7 @@ if ($("#sidebarCollapseAllBtn")) {
     if (expandedGroups.size > 0) {
       expandedGroups.clear();
     } else {
-      state.groups.forEach((g) => expandedGroups.add(g.id));
+      getAllFolderPaths().forEach((p) => expandedGroups.add(p));
     }
     saveExpandedGroups();
     renderSidebarTree();
@@ -1344,59 +1464,8 @@ if (sidebarSearchInput) {
   sidebarSearchInput.addEventListener("input", renderSidebarTree);
 }
 
-// ----------------------------
-// 8. 多行编辑器与命令弹窗
-// ----------------------------
 
-function updateLineNumbers() {
-  const text = $("#editorText").value;
-  const count = text.split("\n").length;
-  $("#lineNumbers").textContent = Array.from({ length: count }, (_, i) => String(i + 1)).join("\n");
-}
 
-function openEditor() {
-  fillGroupSelect($("#editorGroup"), $("#editorGroup").value || null);
-  updateLineNumbers();
-  showDialog($("#editorDialog"));
-  $("#editorText").focus();
-}
-
-if ($("#editorButton")) $("#editorButton").addEventListener("click", openEditor);
-if ($("#editorText")) {
-  $("#editorText").addEventListener("input", updateLineNumbers);
-  $("#editorText").addEventListener("scroll", () => {
-    $("#lineNumbers").scrollTop = $("#editorText").scrollTop;
-  });
-}
-
-if ($("#sendEditorButton")) {
-  $("#sendEditorButton").addEventListener("click", () => {
-    const content = $("#editorText").value;
-    if (!content.trim()) return;
-    closeDialog("editorDialog");
-    sendCommand(content, true);
-  });
-}
-
-if ($("#saveEditorCommandButton")) {
-  $("#saveEditorCommandButton").addEventListener("click", () => {
-    const content = $("#editorText").value;
-    if (!content.trim()) {
-      alert("命令内容不能为空");
-      return;
-    }
-    if (!state.groups.length) {
-      alert("请先创建分组");
-      return;
-    }
-    openCommandDialog({
-      group_id: Number($("#editorGroup").value),
-      name: "",
-      content,
-      auto_enter: true,
-    });
-  });
-}
 
 function openCommandDialog(command = null) {
   if (!state.groups.length) {
@@ -1443,10 +1512,25 @@ if ($("#addCommandButton")) {
 if ($("#saveCommandButton")) {
   $("#saveCommandButton").addEventListener("click", async () => {
     try {
+      const rawGroupId = Number($("#commandGroup").value);
+      const groupId = rawGroupId || (state.groups[0] && state.groups[0].id);
+      const name = $("#commandName").value.trim();
+      const content = $("#commandContent").value;
+
+      if (!groupId) {
+        throw new Error("请先创建一个分组后再添加命令");
+      }
+      if (!name) {
+        throw new Error("请填写快捷命令名称");
+      }
+      if (!content.trim()) {
+        throw new Error("请填写命令内容");
+      }
+
       const body = {
-        group_id: Number($("#commandGroup").value),
-        name: $("#commandName").value.trim(),
-        content: $("#commandContent").value,
+        group_id: groupId,
+        name,
+        content,
         auto_enter: $("#commandAutoEnter").checked,
       };
       const id = state.editingCommandId;
@@ -1462,6 +1546,7 @@ if ($("#saveCommandButton")) {
     }
   });
 }
+
 
 // ----------------------------
 // 9. 历史模糊搜索 (Ctrl+R)
