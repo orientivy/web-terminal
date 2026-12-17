@@ -958,27 +958,41 @@ function getAllFolderPaths() {
 }
 
 // 填充层级下拉框（支持缩进显示多层目录）
+// 填充层级下拉框（严格按树形层级顺序排列，确保子文件夹紧跟在所属父文件夹下方）
 function fillGroupSelect(select, selectedId = null) {
   if (!select) return;
   select.replaceChildren();
 
-  const sorted = [...state.groups].sort((a, b) => {
-    const pathA = normalizePath(a.name);
-    const pathB = normalizePath(b.name);
-    return compareFolders(
-      { fullPath: pathA, shortName: pathA.split("/").pop() },
-      { fullPath: pathB, shortName: pathB.split("/").pop() }
-    );
-  });
+  // 1. 构建完整树结构并按自定义顺序递归展平，保证父子层级 100% 连续
+  const tree = buildFolderTree("");
+  const orderedPaths = [];
 
-  for (const group of sorted) {
-    const parts = normalizePath(group.name).split("/");
+  function traverse(childrenMap) {
+    const nodes = [...childrenMap.values()].sort(compareFolders);
+    for (const node of nodes) {
+      orderedPaths.push(node);
+      if (node.children.size > 0) {
+        traverse(node.children);
+      }
+    }
+  }
+  traverse(tree.children);
+
+  // 2. 生成带缩进的选项（若有虚拟父文件夹，value 存 "path:完整路径"，保存时自动创建）
+  for (const node of orderedPaths) {
+    const parts = node.fullPath.split("/");
     const depth = parts.length - 1;
     const indent = depth > 0 ? "　".repeat(depth) + "└─ " : "";
     const option = document.createElement("option");
-    option.value = String(group.id);
-    option.textContent = `${indent}${parts[parts.length - 1]}`;
-    option.title = group.name;
+
+    if (node.groupId !== null) {
+      option.value = String(node.groupId);
+    } else {
+      option.value = `path:${node.fullPath}`;
+    }
+
+    option.textContent = `${indent}${node.shortName}`;
+    option.title = node.fullPath;
     select.appendChild(option);
   }
 
@@ -986,6 +1000,7 @@ function fillGroupSelect(select, selectedId = null) {
     select.value = String(selectedId);
   }
 }
+
 
 // 填充“上级父文件夹”下拉框
 function fillParentFolderSelect(selectedParentPath = "", excludePrefix = "") {
@@ -1857,24 +1872,39 @@ if ($("#sendEditorButton")) {
 }
 
 if ($("#saveEditorCommandButton")) {
-  $("#saveEditorCommandButton").addEventListener("click", () => {
-    const content = $("#editorText").value;
-    if (!content.trim()) {
-      alert("命令内容不能为空");
-      return;
+  $("#saveEditorCommandButton").addEventListener("click", async () => {
+    try {
+      const content = $("#editorText").value;
+      if (!content.trim()) {
+        alert("命令内容不能为空");
+        return;
+      }
+      if (!state.groups.length) {
+        alert("请先创建分组");
+        return;
+      }
+
+      const rawVal = $("#editorGroup").value;
+      let groupId = null;
+      if (rawVal && rawVal.startsWith("path:")) {
+        const targetGroup = await ensureGroupByPath(rawVal.slice(5));
+        groupId = targetGroup.id;
+      } else {
+        groupId = Number(rawVal) || state.groups[0].id;
+      }
+
+      openCommandDialog({
+        group_id: groupId,
+        name: "",
+        content,
+        auto_enter: true,
+      });
+    } catch (error) {
+      reportError(error);
     }
-    if (!state.groups.length) {
-      alert("请先创建分组");
-      return;
-    }
-    openCommandDialog({
-      group_id: Number($("#editorGroup").value),
-      name: "",
-      content,
-      auto_enter: true,
-    });
   });
 }
+
 
 
 
@@ -1923,8 +1953,16 @@ if ($("#addCommandButton")) {
 if ($("#saveCommandButton")) {
   $("#saveCommandButton").addEventListener("click", async () => {
     try {
-      const rawGroupId = Number($("#commandGroup").value);
-      const groupId = rawGroupId || (state.groups[0] && state.groups[0].id);
+      const rawVal = $("#commandGroup").value;
+      let groupId = null;
+
+      if (rawVal && rawVal.startsWith("path:")) {
+        const targetGroup = await ensureGroupByPath(rawVal.slice(5));
+        groupId = targetGroup.id;
+      } else {
+        groupId = Number(rawVal) || (state.groups[0] && state.groups[0].id);
+      }
+
       const name = $("#commandName").value.trim();
       const content = $("#commandContent").value;
 
@@ -1957,6 +1995,7 @@ if ($("#saveCommandButton")) {
     }
   });
 }
+
 
 
 // ----------------------------
