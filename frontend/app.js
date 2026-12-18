@@ -38,7 +38,7 @@ const MASTER_HIGHLIGHT_REGEX = new RegExp(
     // 2. IPv4 地址与端口
     "(?<ip>\\b(?:\\d{1,3}\\.){3}\\d{1,3}(?::\\d{1,5})?\\b)",
     // 3. Windows / Unix 文件路径与常见代码/配置文件名
-    "(?<path>(?:[a-zA-Z]:\\\\|\\.{1,2}\\\\)[^\\s\"'<>|:*?\\x00-\\x1f]+|\\b[\\w.-]+\\.(?:py|js|html|css|json|sql|db|txt|log|md|sh|bat|ps1|exe|yml|yaml|toml|ini)\\b)",
+    "(?<path>(?:[a-zA-Z]:\\\\|\\.{1,2}\\\\)[^\\s\"'<>|:*?\\x00-\\x1f]+(?![>])|\\b[\\w.-]+\\.(?:py|js|html|css|json|sql|db|txt|log|md|sh|bat|ps1|exe|yml|yaml|toml|ini)\\b)",
     // 4. 双引号 / 单引号字符串
     "(?<str>\"[^\"\\r\\n\\x00-\\x1f]*\"|'[^'\\r\\n\\x00-\\x1f]*')",
     // 5. 错误 / 异常 / 失败 / 4xx-5xx 状态码
@@ -58,8 +58,7 @@ const MASTER_HIGHLIGHT_REGEX = new RegExp(
 );
 
 const utf8Decoder = new TextDecoder("utf-8", { fatal: false });
-const ANSI_SPLIT_REGEX = /(\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\))/g;
-
+const ANSI_SPLIT_REGEX = /(\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[PX^_][^\x1b]*\x1b\\|\x1b[@-Z\\-_])/g;
 function highlightPlainSegment(text) {
   if (!text) return text;
 
@@ -83,17 +82,19 @@ function highlightPlainSegment(text) {
 function highlightTerminalOutput(rawText) {
   if (!rawText) return rawText;
 
-  // 如果包含清屏或全屏程序控制序列（如 \x1b[2J, \x1b[?1049h），跳过高亮直接原样输出
-  if (/\x1b\[\?1049[hl]|\x1b\[2J/.test(rawText)) {
+  // 1. 遇到全屏备用缓冲区（vim/htop）、清屏、或光标绝对定位/保存恢复指令时，直接原样输出，绝对不破坏原生排版
+  if (/\x1b\[\?1049[hl]|\x1b\[2J|\x1b\[\d*(?:;\d*)?[Hf]|\x1b[78]/.test(rawText)) {
     return rawText;
   }
 
+  // 2. 如果当前终端已经处于 IPython / Python / MySQL 等自带高亮的交互式程序中，跳过前端正则染色
   const parts = rawText.split(ANSI_SPLIT_REGEX);
   for (let i = 0; i < parts.length; i += 2) {
     parts[i] = highlightPlainSegment(parts[i]);
   }
   return parts.join("");
 }
+
 
 
 
@@ -543,6 +544,7 @@ function createPane(index) {
 
   const term = new Terminal({
     cursorBlink: true,
+	convertEol: true, 
     fontSize: 16,
     lineHeight: 1.25,
     letterSpacing: 0.4,
@@ -625,7 +627,7 @@ function createPane(index) {
   let flushTimer = null;
 
   // 匹配末尾未闭合的 ANSI 转义序列（如 "\x1b" 或 "\x1b[12;"）
-  const INCOMPLETE_ANSI_TAIL = /\x1b(?:\[[0-9;?]*[ -/]*|\][^\x07\x1b]*)?$/;
+  const INCOMPLETE_ANSI_TAIL = /\x1b(?:\[[0-9;?]*[ -/]*|\][^\x07\x1b]*|[PX^_][^\x1b]*)?$/;
 
   function flushTerminalBuffer() {
     flushTimer = null;
