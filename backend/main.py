@@ -512,8 +512,10 @@ def save_settings(data: SettingsInput):
 # PTY
 # ----------------------------
 class TerminalProcess:
-    def __init__(self):
+    def __init__(self, rows: int = 24, cols: int = 80):
         self.closed = False
+        rows = max(2, min(int(rows), 500))
+        cols = max(2, min(int(cols), 1000))
 
         if os.name == "nt":
             from winpty import PtyProcess
@@ -526,7 +528,7 @@ class TerminalProcess:
             # list 形式可避免含空格的可执行文件路径被错误拆分。
             self.process = PtyProcess.spawn(
                 [shell],
-                dimensions=(24, 80),
+                dimensions=(rows, cols),
             )
         else:
             import pty
@@ -661,9 +663,10 @@ async def terminal_socket(websocket: WebSocket):
         return
 
     await websocket.accept()
-
+    init_rows = websocket.query_params.get("rows", 24)
+    init_cols = websocket.query_params.get("cols", 80)
     try:
-        process = TerminalProcess()
+        process = TerminalProcess(rows=init_rows, cols=init_cols)
     except Exception as exc:
         await websocket.send_json(
             {"type": "error", "message": f"无法启动 Shell：{exc}"}

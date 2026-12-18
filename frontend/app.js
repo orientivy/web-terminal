@@ -326,22 +326,21 @@ function fitPane(pane) {
     return;
   }
 
+  // 容器宽高为 0 时（如刚切换布局尚未渲染）跳过，避免发出极小行列数
+  if (pane.wrap.clientWidth < 40 || pane.wrap.clientHeight < 40) {
+    return;
+  }
+
   try {
     pane.fit.fit();
 
-    // 预留 2 列宽度余量防右边缘吞字，预留 1 行高度余量防底部交互行被遮挡
-    const safeCols = Math.max(20, pane.term.cols - 2);
-    const safeRows = Math.max(4, pane.term.rows - 1);
-
-    // 同步调整前端 xterm 自身的行列数，使前后端折行边界 100% 一致
-    if (pane.term.cols !== safeCols || pane.term.rows !== safeRows) {
-      pane.term.resize(safeCols, safeRows);
-    }
+    const cols = Math.max(20, pane.term.cols);
+    const rows = Math.max(4, pane.term.rows);
 
     sendMessage(pane, {
       type: "resize",
-      rows: safeRows,
-      cols: safeCols,
+      rows,
+      cols,
     });
 
     positionGhost(pane);
@@ -349,6 +348,7 @@ function fitPane(pane) {
     console.error("Terminal resize failed:", error);
   }
 }
+
 
 
 function fitVisible() {
@@ -583,9 +583,14 @@ function createPane(index) {
   term.loadAddon(fit);
   term.loadAddon(webLinks);
   term.open(terminalElement);
-
+  fit.fit();
+  
   const wsProtocol = location.protocol === "https:" ? "wss:" : "ws:";
-  const socket = new WebSocket(`${wsProtocol}//${location.host}/ws/terminal`);
+  const initRows = Math.max(4, term.rows || 24);
+  const initCols = Math.max(20, term.cols || 80);
+  const socket = new WebSocket(
+    `${wsProtocol}//${location.host}/ws/terminal?rows=${initRows}&cols=${initCols}`
+  );
   socket.binaryType = "arraybuffer";
 
   const pane = {
@@ -615,22 +620,39 @@ function createPane(index) {
   });
 
   // 输出微缓冲器：防止 Windows ConPTY 把单个单词拆成两个网络包导致高亮失效
+    // 输出微缓冲器：防止 Windows ConPTY 把单个单词或 ANSI 控制符拆成两个网络包
   let writeBuffer = "";
   let flushTimer = null;
+
+  // 匹配末尾未闭合的 ANSI 转义序列（如 "\x1b" 或 "\x1b[12;"）
+  const INCOMPLETE_ANSI_TAIL = /\x1b(?:\[[0-9;?]*[ -/]*|\][^\x07\x1b]*)?$/;
 
   function flushTerminalBuffer() {
     flushTimer = null;
     if (!writeBuffer) return;
-    const chunk = writeBuffer;
-    writeBuffer = "";
-    term.write(highlightTerminalOutput(chunk), () => {
-      positionGhost(pane);
-    });
+
+    let chunk = writeBuffer;
+    let remainder = "";
+
+    // 如果末尾有残缺的 ANSI 序列，留到下一帧再处理，防止光标定位序列被破坏
+    const tailMatch = chunk.match(INCOMPLETE_ANSI_TAIL);
+    if (tailMatch) {
+      remainder = tailMatch[0];
+      chunk = chunk.slice(0, -remainder.length);
+    }
+
+    writeBuffer = remainder;
+
+    if (chunk) {
+      term.write(highlightTerminalOutput(chunk), () => {
+        positionGhost(pane);
+      });
+    }
   }
 
   function enqueueOutput(text) {
     writeBuffer += text;
-    if (writeBuffer.includes("\n") || writeBuffer.length > 256) {
+    if (writeBuffer.includes("\n") || writeBuffer.length > 512) {
       if (flushTimer) clearTimeout(flushTimer);
       flushTerminalBuffer();
     } else if (!flushTimer) {
@@ -638,12 +660,15 @@ function createPane(index) {
     }
   }
 
+
   socket.addEventListener("open", () => {
     if (pane.index === state.active) {
       setStatus(`Terminal #${index + 1} 已连接`);
     }
     if (!pane.element.hidden) {
       fitPane(pane);
+	  // 等待字体与布局完全稳定后再次同步尺寸，消除初始 24x80 错位
+	  setTimeout(() => fitPane(pane), 120);
     }
   });
 
