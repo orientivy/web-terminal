@@ -1,0 +1,1409 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>极简拖拽日历 - 支持例行任务</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+      background-color: #f8fafc;
+      color: #1e293b;
+      height: 100vh;
+      display: flex;
+      overflow: hidden;
+      user-select: none;
+    }
+
+    /* ================== 左侧侧边栏 ================== */
+    #sidebar {
+      width: 290px;
+      background-color: #ffffff;
+      border-right: 1px solid #e2e8f0;
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      flex-shrink: 0;
+    }
+
+    .create-section {
+      padding: 16px;
+      border-bottom: 1px solid #f1f5f9;
+    }
+
+    .create-section h2 {
+      font-size: 15px;
+      font-weight: 600;
+      color: #1e293b;
+      margin-bottom: 10px;
+    }
+
+    #task-input {
+      width: 100%;
+      padding: 9px 12px;
+      font-size: 14px;
+      background-color: #f8fafc;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      outline: none;
+      transition: all 0.2s;
+      margin-bottom: 10px;
+    }
+
+    #task-input:focus {
+      background-color: #ffffff;
+      border-color: #2563eb;
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+    }
+
+    /* 颜色分类选择器 */
+    .category-selector {
+      display: flex;
+      gap: 6px;
+      margin-bottom: 8px;
+    }
+
+    .cat-pill {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      padding: 5px 0;
+      font-size: 12px;
+      font-weight: 500;
+      border-radius: 6px;
+      border: 1px solid #e2e8f0;
+      background-color: #f8fafc;
+      color: #64748b;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+
+    .cat-pill .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+    }
+
+    .cat-pill.active[data-cat="work"] {
+      background-color: #eff6ff;
+      border-color: #3b82f6;
+      color: #1d4ed8;
+    }
+
+    .cat-pill.active[data-cat="study"] {
+      background-color: #ecfdf5;
+      border-color: #10b981;
+      color: #047857;
+    }
+
+    .cat-pill.active[data-cat="life"] {
+      background-color: #fff7ed;
+      border-color: #f97316;
+      color: #c2410c;
+    }
+
+    /* 任务类型选择器（一次性 vs 例行） */
+    .type-selector {
+      display: flex;
+      gap: 6px;
+    }
+
+    .type-pill {
+      flex: 1;
+      padding: 5px 0;
+      font-size: 12px;
+      font-weight: 500;
+      border-radius: 6px;
+      border: 1px solid #e2e8f0;
+      background-color: #f8fafc;
+      color: #64748b;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+
+    .type-pill.active {
+      background-color: #f1f5f9;
+      border-color: #64748b;
+      color: #0f172a;
+      font-weight: 600;
+    }
+
+    .type-pill.active[data-type="routine"] {
+      background-color: #f5f3ff;
+      border-color: #8b5cf6;
+      color: #6d28d9;
+    }
+
+    /* 待安排任务池 */
+    #task-pool {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      transition: background-color 0.15s, border-color 0.15s;
+      border: 2px solid transparent;
+    }
+
+    #unscheduled-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .pool-group-title {
+      font-size: 11px;
+      font-weight: 600;
+      color: #94a3b8;
+      margin: 4px 2px 2px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .empty-tip {
+      text-align: center;
+      font-size: 12px;
+      color: #94a3b8;
+      margin-top: 24px;
+    }
+
+    /* 我的日历分类过滤栏 */
+    .calendar-filter-section {
+      padding: 14px 16px;
+      border-top: 1px solid #e2e8f0;
+      background-color: #ffffff;
+    }
+
+    .filter-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: #334155;
+      margin-bottom: 10px;
+    }
+
+    .filter-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .filter-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 13px;
+      color: #334155;
+      cursor: pointer;
+      padding: 3px 4px;
+      border-radius: 6px;
+      transition: background-color 0.15s;
+    }
+
+    .filter-item:hover {
+      background-color: #f1f5f9;
+    }
+
+    .filter-checkbox {
+      width: 16px;
+      height: 16px;
+      border-radius: 4px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #ffffff;
+      font-size: 11px;
+      font-weight: bold;
+      border: 2px solid transparent;
+      transition: all 0.15s;
+    }
+
+    .pool-footer {
+      padding: 10px 12px;
+      font-size: 11px;
+      color: #94a3b8;
+      border-top: 1px solid #f1f5f9;
+      text-align: center;
+      background-color: #f8fafc;
+    }
+
+    /* ================== 右侧日历主区域 ================== */
+    main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      overflow: hidden;
+    }
+
+    header {
+      height: 56px;
+      background-color: #ffffff;
+      border-bottom: 1px solid #e2e8f0;
+      padding: 0 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+    }
+
+    .header-left {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+
+    #current-period-label {
+      font-size: 18px;
+      font-weight: 600;
+      color: #0f172a;
+      min-width: 150px;
+    }
+
+    .nav-btns {
+      display: flex;
+      gap: 6px;
+    }
+
+    .nav-btns button {
+      padding: 5px 12px;
+      font-size: 13px;
+      color: #334155;
+      background-color: #ffffff;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: background-color 0.15s;
+    }
+
+    .nav-btns button:hover {
+      background-color: #f1f5f9;
+    }
+
+    .view-switcher {
+      display: flex;
+      background-color: #f1f5f9;
+      padding: 3px;
+      border-radius: 8px;
+      border: 1px solid #e2e8f0;
+    }
+
+    .view-switcher button {
+      padding: 4px 14px;
+      font-size: 13px;
+      font-weight: 500;
+      color: #64748b;
+      background: transparent;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+
+    .view-switcher button.active {
+      background-color: #ffffff;
+      color: #2563eb;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+    }
+
+    #calendar-container {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* ================== 月视图样式 ================== */
+    .weekdays {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      background-color: #ffffff;
+      border-bottom: 1px solid #e2e8f0;
+      text-align: center;
+      padding: 8px 0;
+      font-size: 12px;
+      font-weight: 600;
+      color: #64748b;
+      flex-shrink: 0;
+    }
+
+    #month-grid {
+      flex: 1;
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      grid-auto-rows: minmax(105px, 1fr);
+      background-color: #e2e8f0;
+      gap: 1px;
+      overflow-y: auto;
+    }
+
+    .day-cell {
+      background-color: #ffffff;
+      padding: 6px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      border: 2px solid transparent;
+      transition: background-color 0.15s, border-color 0.15s;
+      overflow: hidden;
+    }
+
+    .day-cell.empty {
+      background-color: #f8fafc;
+    }
+
+    .day-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 0 2px;
+      margin-bottom: 2px;
+    }
+
+    .day-num {
+      font-size: 12px;
+      font-weight: 500;
+      color: #475569;
+      width: 22px;
+      height: 22px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 50%;
+    }
+
+    .day-num.today {
+      background-color: #2563eb;
+      color: #ffffff;
+      font-weight: 600;
+    }
+
+    .day-tasks {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      overflow-y: auto;
+    }
+
+    /* ================== 周视图样式 ================== */
+    .week-wrapper {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      background-color: #ffffff;
+    }
+
+    .week-header-row {
+      display: grid;
+      grid-template-columns: 60px repeat(7, 1fr);
+      border-bottom: 1px solid #e2e8f0;
+      background-color: #ffffff;
+      flex-shrink: 0;
+    }
+
+    .week-day-col-header {
+      padding: 8px 4px;
+      text-align: center;
+      border-left: 1px solid #e2e8f0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .week-day-name {
+      font-size: 11px;
+      color: #64748b;
+      font-weight: 600;
+    }
+
+    .week-day-date {
+      font-size: 15px;
+      font-weight: 600;
+      color: #1e293b;
+      width: 28px;
+      height: 28px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 50%;
+    }
+
+    .week-day-date.today {
+      background-color: #2563eb;
+      color: #ffffff;
+    }
+
+    .week-allday-row {
+      display: grid;
+      grid-template-columns: 60px repeat(7, 1fr);
+      border-bottom: 1px solid #cbd5e1;
+      background-color: #f8fafc;
+      min-height: 44px;
+      flex-shrink: 0;
+    }
+
+    .time-gutter-label {
+      font-size: 11px;
+      color: #64748b;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 4px;
+    }
+
+    .week-allday-cell {
+      border-left: 1px solid #e2e8f0;
+      padding: 4px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      border-top: 2px solid transparent;
+      border-right: 2px solid transparent;
+      border-bottom: 2px solid transparent;
+    }
+
+    .week-body-scroll {
+      flex: 1;
+      overflow-y: auto;
+      position: relative;
+    }
+
+    .week-hour-row {
+      display: grid;
+      grid-template-columns: 60px repeat(7, 1fr);
+      height: 54px;
+      border-bottom: 1px solid #f1f5f9;
+    }
+
+    .week-hour-label {
+      font-size: 11px;
+      color: #94a3b8;
+      text-align: right;
+      padding-right: 8px;
+      padding-top: 4px;
+    }
+
+    .week-slot-cell {
+      position: relative;
+      border-left: 1px solid #e2e8f0;
+      padding: 2px 4px;
+      border-top: 2px solid transparent;
+      border-right: 2px solid transparent;
+      border-bottom: 2px solid transparent;
+      transition: background-color 0.1s;
+    }
+
+    .week-slot-cell:hover {
+      background-color: #f8fafc;
+    }
+
+    /* ================== 任务卡片与分类颜色样式 ================== */
+    .task-card {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 10px;
+      font-size: 13px;
+      background-color: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-left-width: 4px;
+      border-radius: 7px;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+      cursor: grab;
+      transition: box-shadow 0.15s, opacity 0.15s;
+    }
+
+    .task-card:hover {
+      box-shadow: 0 2px 5px rgba(0, 0, 0, 0.08);
+    }
+
+    .task-card:active {
+      cursor: grabbing;
+    }
+
+    /* 颜色主题：工作（蓝） */
+    .task-card.cat-work {
+      border-left-color: #2563eb;
+    }
+    .task-card.compact.cat-work {
+      background-color: #eff6ff;
+      color: #1e40af;
+      border-color: #bfdbfe;
+      border-left: 3px solid #2563eb;
+    }
+
+    /* 颜色主题：学习（绿） */
+    .task-card.cat-study {
+      border-left-color: #10b981;
+    }
+    .task-card.compact.cat-study {
+      background-color: #ecfdf5;
+      color: #065f46;
+      border-color: #a7f3d0;
+      border-left: 3px solid #10b981;
+    }
+
+    /* 颜色主题：生活（橙） */
+    .task-card.cat-life {
+      border-left-color: #f97316;
+    }
+    .task-card.compact.cat-life {
+      background-color: #fff7ed;
+      color: #9a3412;
+      border-color: #fed7aa;
+      border-left: 3px solid #f97316;
+    }
+
+    .task-card.compact {
+      padding: 3px 6px;
+      font-size: 12px;
+      border-radius: 5px;
+      box-shadow: none;
+    }
+
+    /* 例行任务角标 */
+    .routine-badge {
+      font-size: 11px;
+      font-weight: 600;
+      color: #7c3aed;
+      background-color: #f5f3ff;
+      border: 1px solid #ddd6fe;
+      padding: 0 5px;
+      border-radius: 4px;
+      flex-shrink: 0;
+      margin-left: 4px;
+    }
+
+    /* 周视图跨小时日程块 */
+    .task-card.week-timed-block {
+      position: absolute;
+      left: 3px;
+      right: 3px;
+      top: 2px;
+      z-index: 10;
+      flex-direction: column;
+      align-items: stretch;
+      justify-content: flex-start;
+      padding: 4px 6px;
+      box-shadow: 0 2px 4px rgba(15, 23, 42, 0.08);
+      overflow: hidden;
+    }
+
+    .week-block-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      width: 100%;
+    }
+
+    .week-block-time {
+      font-size: 10px;
+      opacity: 0.8;
+      margin-top: 2px;
+      padding-left: 19px;
+    }
+
+    /* 底部边缘拉长手柄 */
+    .resize-handle {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      height: 7px;
+      cursor: ns-resize;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .resize-handle::after {
+      content: "";
+      width: 22px;
+      height: 2px;
+      border-radius: 2px;
+      background-color: currentColor;
+      opacity: 0;
+      transition: opacity 0.15s;
+    }
+
+    .task-card.week-timed-block:hover .resize-handle::after {
+      opacity: 0.45;
+    }
+
+    .task-card.completed {
+      opacity: 0.5 !important;
+      text-decoration: line-through;
+    }
+
+    .task-left {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      overflow: hidden;
+      flex: 1;
+    }
+
+    .task-left input[type="checkbox"] {
+      cursor: pointer;
+      accent-color: #2563eb;
+      flex-shrink: 0;
+    }
+
+    .task-time-badge {
+      font-size: 10px;
+      font-weight: 600;
+      padding: 0 4px;
+      border-radius: 3px;
+      background-color: rgba(255, 255, 255, 0.7);
+      flex-shrink: 0;
+    }
+
+    .task-title {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      flex: 1;
+    }
+
+    .inline-edit-input {
+      width: 100%;
+      font-size: inherit;
+      font-family: inherit;
+      color: #0f172a;
+      background-color: #ffffff;
+      border: 1px solid #2563eb;
+      border-radius: 3px;
+      padding: 1px 4px;
+      outline: none;
+    }
+
+    .delete-btn {
+      opacity: 0;
+      background: none;
+      border: none;
+      color: inherit;
+      font-size: 15px;
+      line-height: 1;
+      cursor: pointer;
+      padding: 0 3px;
+      transition: opacity 0.15s;
+      flex-shrink: 0;
+    }
+
+    .task-card:hover .delete-btn {
+      opacity: 0.75;
+    }
+
+    .delete-btn:hover {
+      opacity: 1 !important;
+      color: #ef4444;
+    }
+
+    /* 拖拽高亮状态 */
+    .drop-active {
+      background-color: #eff6ff !important;
+      border: 2px dashed #2563eb !important;
+    }
+
+    .dragging {
+      opacity: 0.4;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- 左侧侧边栏 -->
+  <aside id="sidebar">
+    <!-- 创建任务区 -->
+    <div class="create-section">
+      <h2>新建待办</h2>
+      <form id="add-task-form">
+        <input id="task-input" type="text" placeholder="输入标题，按回车添加..." required autocomplete="off" />
+      </form>
+      <div class="category-selector" id="new-cat-selector">
+        <button type="button" class="cat-pill active" data-cat="work" onclick="selectNewCategory('work')">
+          <span class="dot" style="background:#2563eb;"></span>工作
+        </button>
+        <button type="button" class="cat-pill" data-cat="study" onclick="selectNewCategory('study')">
+          <span class="dot" style="background:#10b981;"></span>学习
+        </button>
+        <button type="button" class="cat-pill" data-cat="life" onclick="selectNewCategory('life')">
+          <span class="dot" style="background:#f97316;"></span>生活
+        </button>
+      </div>
+      <div class="type-selector" id="new-type-selector">
+        <button type="button" class="type-pill active" data-type="once" onclick="selectNewTaskType('once')">
+          一次性任务
+        </button>
+        <button type="button" class="type-pill" data-type="routine" onclick="selectNewTaskType('routine')">
+          ↻ 例行任务（可复用）
+        </button>
+      </div>
+    </div>
+
+    <!-- 待安排任务池 -->
+    <div id="task-pool"
+         ondragover="handleDragOver(event)"
+         ondragleave="handleDragLeave(event)"
+         ondrop="handleDropToPool(event)">
+      <div id="unscheduled-list"></div>
+    </div>
+
+    <!-- 我的日历分类筛选 -->
+    <div class="calendar-filter-section">
+      <div class="filter-title">我的日历（分类视图）</div>
+      <div class="filter-list" id="category-filter-list"></div>
+    </div>
+
+    <div class="pool-footer">
+      例行任务拖入日历后自动保留，可反复安排
+    </div>
+  </aside>
+
+  <!-- 右侧日历主区域 -->
+  <main>
+    <header>
+      <div class="header-left">
+        <h1 id="current-period-label"></h1>
+        <div class="nav-btns">
+          <button type="button" onclick="navigate(-1)">上一个</button>
+          <button type="button" onclick="goToday()">今天</button>
+          <button type="button" onclick="navigate(1)">下一个</button>
+        </div>
+      </div>
+
+      <div class="view-switcher">
+        <button type="button" id="btn-month" class="active" onclick="switchView('month')">月视图</button>
+        <button type="button" id="btn-week" onclick="switchView('week')">周视图</button>
+      </div>
+    </header>
+
+    <div id="calendar-container"></div>
+  </main>
+
+  <script>
+    const CATEGORIES = {
+      work:  { label: '工作', color: '#2563eb' },
+      study: { label: '学习', color: '#10b981' },
+      life:  { label: '生活', color: '#f97316' }
+    };
+
+    const HOUR_ROW_HEIGHT = 54;
+
+    let tasks = JSON.parse(localStorage.getItem('drag_calendar_tasks_v3') || '[]');
+    let visibleCategories = JSON.parse(localStorage.getItem('drag_calendar_filters') || '{"work":true,"study":true,"life":true}');
+    let selectedNewCategory = 'work';
+    let selectedNewTaskType = 'once';
+    let currentDate = new Date();
+    let currentView = 'month';
+    let draggedTaskId = null;
+    let resizingState = null;
+
+    function saveTasks() {
+      localStorage.setItem('drag_calendar_tasks_v3', JSON.stringify(tasks));
+      render();
+    }
+
+    function saveFilters() {
+      localStorage.setItem('drag_calendar_filters', JSON.stringify(visibleCategories));
+      render();
+    }
+
+    function selectNewCategory(cat) {
+      selectedNewCategory = cat;
+      document.querySelectorAll('#new-cat-selector .cat-pill').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.cat === cat);
+      });
+    }
+
+    function selectNewTaskType(type) {
+      selectedNewTaskType = type;
+      document.querySelectorAll('#new-type-selector .type-pill').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.type === type);
+      });
+    }
+
+    function toggleCategoryFilter(cat) {
+      visibleCategories[cat] = !visibleCategories[cat];
+      saveFilters();
+    }
+
+    document.getElementById('add-task-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const input = document.getElementById('task-input');
+      const title = input.value.trim();
+      if (!title) return;
+      tasks.unshift({
+        id: Date.now().toString(),
+        title,
+        category: selectedNewCategory,
+        isRoutine: selectedNewTaskType === 'routine',
+        date: null,
+        hour: null,
+        duration: 1,
+        completed: false
+      });
+      input.value = '';
+      saveTasks();
+    });
+
+    function toggleComplete(id, e) {
+      e.stopPropagation();
+      const task = tasks.find(t => t.id === id);
+      if (task) task.completed = !task.completed;
+      saveTasks();
+    }
+
+    function deleteTask(id, e) {
+      e.stopPropagation();
+      tasks = tasks.filter(t => t.id !== id);
+      saveTasks();
+    }
+
+    function startInlineEdit(task, titleSpan, cardEl) {
+      cardEl.draggable = false;
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.className = 'inline-edit-input';
+      input.value = task.title;
+
+      let committed = false;
+      const commit = () => {
+        if (committed) return;
+        committed = true;
+        const newTitle = input.value.trim();
+        if (newTitle) {
+          task.title = newTitle;
+        }
+        saveTasks();
+      };
+
+      input.onblur = commit;
+      input.onkeydown = (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          commit();
+        } else if (e.key === 'Escape') {
+          committed = true;
+          render();
+        }
+      };
+      input.onclick = (e) => e.stopPropagation();
+      input.ondblclick = (e) => e.stopPropagation();
+
+      titleSpan.replaceWith(input);
+      input.focus();
+      input.select();
+    }
+
+    function startResize(e, task, cardEl) {
+      e.stopPropagation();
+      e.preventDefault();
+      resizingState = {
+        task,
+        cardEl,
+        startY: e.clientY,
+        initialDuration: task.duration || 1,
+        currentDuration: task.duration || 1
+      };
+      document.addEventListener('mousemove', onResizing);
+      document.addEventListener('mouseup', stopResize);
+    }
+
+    function onResizing(e) {
+      if (!resizingState) return;
+      const deltaY = e.clientY - resizingState.startY;
+      const deltaHours = Math.round(deltaY / HOUR_ROW_HEIGHT);
+      const maxAllowed = 24 - resizingState.task.hour;
+      const newDuration = Math.max(1, Math.min(maxAllowed, resizingState.initialDuration + deltaHours));
+
+      if (newDuration !== resizingState.currentDuration) {
+        resizingState.currentDuration = newDuration;
+        resizingState.cardEl.style.height = `${newDuration * HOUR_ROW_HEIGHT - 5}px`;
+        const timeTextEl = resizingState.cardEl.querySelector('.week-block-time');
+        if (timeTextEl) {
+          timeTextEl.textContent = formatTimeRange(resizingState.task.hour, newDuration);
+        }
+      }
+    }
+
+    function stopResize() {
+      if (!resizingState) return;
+      resizingState.task.duration = resizingState.currentDuration;
+      resizingState = null;
+      document.removeEventListener('mousemove', onResizing);
+      document.removeEventListener('mouseup', stopResize);
+      saveTasks();
+    }
+
+    function switchView(view) {
+      currentView = view;
+      document.getElementById('btn-month').classList.toggle('active', view === 'month');
+      document.getElementById('btn-week').classList.toggle('active', view === 'week');
+      render();
+      if (view === 'week') {
+        const scrollBox = document.getElementById('week-scroll-box');
+        if (scrollBox) scrollBox.scrollTop = 8 * HOUR_ROW_HEIGHT;
+      }
+    }
+
+    function navigate(offset) {
+      if (currentView === 'month') {
+        currentDate.setMonth(currentDate.getMonth() + offset);
+      } else {
+        currentDate.setDate(currentDate.getDate() + offset * 7);
+      }
+      render();
+    }
+
+    function goToday() {
+      currentDate = new Date();
+      render();
+    }
+
+    function handleDragStart(e, id) {
+      if (resizingState) {
+        e.preventDefault();
+        return;
+      }
+      draggedTaskId = id;
+      e.dataTransfer.effectAllowed = 'move';
+      e.currentTarget.classList.add('dragging');
+    }
+
+    function handleDragEnd(e) {
+      e.currentTarget.classList.remove('dragging');
+      document.querySelectorAll('.drop-active').forEach(el => el.classList.remove('drop-active'));
+    }
+
+    function handleDragOver(e) {
+      e.preventDefault();
+      e.currentTarget.classList.add('drop-active');
+    }
+
+    function handleDragLeave(e) {
+      if (!e.currentTarget.contains(e.relatedTarget)) {
+        e.currentTarget.classList.remove('drop-active');
+      }
+    }
+
+    function handleDropToSlot(e, dateStr, hour = null) {
+      e.preventDefault();
+      e.currentTarget.classList.remove('drop-active');
+      if (!draggedTaskId) return;
+      const task = tasks.find(t => t.id === draggedTaskId);
+      if (task) {
+        if (task.date === null && task.isRoutine) {
+          const dur = task.duration || 1;
+          tasks.push({
+            id: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            title: task.title,
+            category: task.category,
+            isRoutine: true,
+            date: dateStr,
+            hour: hour,
+            duration: hour !== null ? Math.min(dur, 24 - hour) : 1,
+            completed: false
+          });
+        } else {
+          task.date = dateStr;
+          task.hour = hour;
+          if (hour !== null) {
+            const dur = task.duration || 1;
+            task.duration = Math.min(dur, 24 - hour);
+          }
+        }
+        saveTasks();
+      }
+      draggedTaskId = null;
+    }
+
+    function handleDropToPool(e) {
+      e.preventDefault();
+      e.currentTarget.classList.remove('drop-active');
+      if (!draggedTaskId) return;
+      const task = tasks.find(t => t.id === draggedTaskId);
+      if (task && task.date !== null) {
+        if (task.isRoutine) {
+          tasks = tasks.filter(t => t.id !== task.id);
+        } else {
+          task.date = null;
+          task.hour = null;
+        }
+        saveTasks();
+      }
+      draggedTaskId = null;
+    }
+
+    function formatDateStr(dateObj) {
+      const y = dateObj.getFullYear();
+      const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+      const d = String(dateObj.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+
+    function formatHourLabel(hour) {
+      return `${String(hour).padStart(2, '0')}:00`;
+    }
+
+    function formatTimeRange(startHour, duration) {
+      const endHour = Math.min(24, startHour + (duration || 1));
+      return `${formatHourLabel(startHour)} - ${formatHourLabel(endHour)}`;
+    }
+
+    function createTaskElement(task, isCompact = false, showTimeBadge = false) {
+      const cat = task.category || 'work';
+      const div = document.createElement('div');
+      div.draggable = true;
+      div.ondragstart = (e) => handleDragStart(e, task.id);
+      div.ondragend = handleDragEnd;
+
+      div.className = `task-card cat-${cat}` + (isCompact ? ' compact' : '') + (task.completed ? ' completed' : '');
+
+      const hasTime = showTimeBadge && task.hour !== null && task.hour !== undefined;
+      const timeLabel = hasTime
+        ? (task.duration > 1 ? `${formatHourLabel(task.hour)}(${task.duration}h)` : formatHourLabel(task.hour))
+        : '';
+
+      const left = document.createElement('div');
+      left.className = 'task-left';
+
+      if (!(task.date === null && task.isRoutine)) {
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.checked = task.completed;
+        checkbox.onclick = (e) => toggleComplete(task.id, e);
+        left.appendChild(checkbox);
+      }
+
+      if (hasTime) {
+        const badge = document.createElement('span');
+        badge.className = 'task-time-badge';
+        badge.textContent = timeLabel;
+        left.appendChild(badge);
+      }
+
+      const titleSpan = document.createElement('span');
+      titleSpan.className = 'task-title';
+      titleSpan.title = `${task.title}（双击修改）`;
+      titleSpan.textContent = task.title;
+      titleSpan.ondblclick = (e) => {
+        e.stopPropagation();
+        startInlineEdit(task, titleSpan, div);
+      };
+      left.appendChild(titleSpan);
+
+      div.appendChild(left);
+
+      if (task.date === null && task.isRoutine) {
+        const routineTag = document.createElement('span');
+        routineTag.className = 'routine-badge';
+        routineTag.title = '例行任务：可多次拖入日历';
+        routineTag.textContent = '↻ 例行';
+        div.appendChild(routineTag);
+      }
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'delete-btn';
+      delBtn.title = '删除';
+      delBtn.textContent = '×';
+      delBtn.onclick = (e) => deleteTask(task.id, e);
+      div.appendChild(delBtn);
+
+      return div;
+    }
+
+    function createWeekTimedBlock(task) {
+      const cat = task.category || 'work';
+      const duration = task.duration || 1;
+      const div = document.createElement('div');
+      div.draggable = true;
+      div.ondragstart = (e) => handleDragStart(e, task.id);
+      div.ondragend = handleDragEnd;
+
+      div.className = `task-card compact week-timed-block cat-${cat}` + (task.completed ? ' completed' : '');
+      div.style.height = `${duration * HOUR_ROW_HEIGHT - 5}px`;
+
+      const topRow = document.createElement('div');
+      topRow.className = 'week-block-top';
+
+      const left = document.createElement('div');
+      left.className = 'task-left';
+
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.checked = task.completed;
+      checkbox.onclick = (e) => toggleComplete(task.id, e);
+      left.appendChild(checkbox);
+
+      const titleSpan = document.createElement('span');
+      titleSpan.className = 'task-title';
+      titleSpan.title = `${task.title}（双击修改）`;
+      titleSpan.textContent = task.title;
+      titleSpan.ondblclick = (e) => {
+        e.stopPropagation();
+        startInlineEdit(task, titleSpan, div);
+      };
+      left.appendChild(titleSpan);
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'delete-btn';
+      delBtn.textContent = '×';
+      delBtn.onclick = (e) => deleteTask(task.id, e);
+
+      topRow.appendChild(left);
+      topRow.appendChild(delBtn);
+      div.appendChild(topRow);
+
+      const timeSub = document.createElement('div');
+      timeSub.className = 'week-block-time';
+      timeSub.textContent = formatTimeRange(task.hour, duration);
+      div.appendChild(timeSub);
+      const handle = document.createElement('div');
+      handle.className = 'resize-handle';
+      handle.title = '向下拖动调整时长';
+      handle.onmousedown = (e) => startResize(e, task, div);
+      div.appendChild(handle);
+
+      return div;
+    }
+
+    function renderCategoryFilters() {
+      const list = document.getElementById('category-filter-list');
+      list.innerHTML = '';
+      Object.entries(CATEGORIES).forEach(([key, info]) => {
+        const isChecked = visibleCategories[key] !== false;
+        const item = document.createElement('div');
+        item.className = 'filter-item';
+        item.onclick = () => toggleCategoryFilter(key);
+
+        const box = document.createElement('div');
+        box.className = 'filter-checkbox';
+        box.style.borderColor = info.color;
+        box.style.backgroundColor = isChecked ? info.color : 'transparent';
+        box.textContent = isChecked ? '✓' : '';
+
+        const label = document.createElement('span');
+        label.textContent = info.label;
+
+        item.appendChild(box);
+        item.appendChild(label);
+        list.appendChild(item);
+      });
+    }
+
+    function isTaskVisible(task) {
+      const cat = task.category || 'work';
+      return visibleCategories[cat] !== false;
+    }
+
+    function renderMonthView(container, todayStr) {
+      const year = currentDate.getFullYear();
+      const month = currentDate.getMonth();
+      document.getElementById('current-period-label').textContent = `${year}年 ${month + 1}月`;
+
+      container.innerHTML = `
+        <div class="weekdays">
+          <div>周日</div><div>周一</div><div>周二</div><div>周三</div><div>周四</div><div>周五</div><div>周六</div>
+        </div>
+        <div id="month-grid"></div>
+      `;
+
+      const grid = document.getElementById('month-grid');
+      const firstDayOfWeek = new Date(year, month, 1).getDay();
+      const daysInMonth = new Date(year, month + 1, 0).getDate();
+
+      for (let i = 0; i < firstDayOfWeek; i++) {
+        const emptyCell = document.createElement('div');
+        emptyCell.className = 'day-cell empty';
+        grid.appendChild(emptyCell);
+      }
+
+      for (let day = 1; day <= daysInMonth; day++) {
+        const dateStr = formatDateStr(new Date(year, month, day));
+        const isToday = dateStr === todayStr;
+
+        const cell = document.createElement('div');
+        cell.className = 'day-cell';
+        cell.ondragover = handleDragOver;
+        cell.ondragleave = handleDragLeave;
+        cell.ondrop = (e) => handleDropToSlot(e, dateStr, null);
+
+        const dayHeader = document.createElement('div');
+        dayHeader.className = 'day-header';
+        dayHeader.innerHTML = `<span class="day-num ${isToday ? 'today' : ''}">${day}</span>`;
+        cell.appendChild(dayHeader);
+
+        const dayTasksContainer = document.createElement('div');
+        dayTasksContainer.className = 'day-tasks';
+
+        const dayTasks = tasks
+          .filter(t => t.date === dateStr && isTaskVisible(t))
+          .sort((a, b) => (a.hour ?? -1) - (b.hour ?? -1));
+
+        dayTasks.forEach(task => {
+          dayTasksContainer.appendChild(createTaskElement(task, true, true));
+        });
+        cell.appendChild(dayTasksContainer);
+        grid.appendChild(cell);
+      }
+    }
+
+    function renderWeekView(container, todayStr) {
+      const startOfWeek = new Date(currentDate);
+      startOfWeek.setDate(currentDate.getDate() - currentDate.getDay());
+
+      const weekDays = [];
+      const dayNames = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+      for (let i = 0; i < 7; i++) {
+        const d = new Date(startOfWeek);
+        d.setDate(startOfWeek.getDate() + i);
+        weekDays.push({
+          dateObj: d,
+          dateStr: formatDateStr(d),
+          dayName: dayNames[i],
+          dayNum: d.getDate()
+        });
+      }
+
+      const first = weekDays[0].dateObj;
+      const last = weekDays[6].dateObj;
+      const titleText = first.getMonth() === last.getMonth()
+        ? `${first.getFullYear()}年 ${first.getMonth() + 1}月`
+        : `${first.getFullYear()}年 ${first.getMonth() + 1}月 - ${last.getMonth() + 1}月`;
+      document.getElementById('current-period-label').textContent = titleText;
+
+      const wrapper = document.createElement('div');
+      wrapper.className = 'week-wrapper';
+
+      const headerRow = document.createElement('div');
+      headerRow.className = 'week-header-row';
+      headerRow.innerHTML = `<div class="time-gutter-label">时间</div>`;
+      weekDays.forEach(wd => {
+        const isToday = wd.dateStr === todayStr;
+        const col = document.createElement('div');
+        col.className = 'week-day-col-header';
+        col.innerHTML = `
+          <span class="week-day-name">${wd.dayName}</span>
+          <span class="week-day-date ${isToday ? 'today' : ''}">${wd.dayNum}</span>
+        `;
+        headerRow.appendChild(col);
+      });
+      wrapper.appendChild(headerRow);
+
+      const alldayRow = document.createElement('div');
+      alldayRow.className = 'week-allday-row';
+      alldayRow.innerHTML = `<div class="time-gutter-label">全天</div>`;
+      weekDays.forEach(wd => {
+        const cell = document.createElement('div');
+        cell.className = 'week-allday-cell';
+        cell.ondragover = handleDragOver;
+        cell.ondragleave = handleDragLeave;
+        cell.ondrop = (e) => handleDropToSlot(e, wd.dateStr, null);
+
+        tasks
+          .filter(t => t.date === wd.dateStr && (t.hour === null || t.hour === undefined) && isTaskVisible(t))
+          .forEach(task => cell.appendChild(createTaskElement(task, true, false)));
+
+        alldayRow.appendChild(cell);
+      });
+      wrapper.appendChild(alldayRow);
+
+      const scrollBox = document.createElement('div');
+      scrollBox.className = 'week-body-scroll';
+      scrollBox.id = 'week-scroll-box';
+
+      for (let hour = 0; hour < 24; hour++) {
+        const hourRow = document.createElement('div');
+        hourRow.className = 'week-hour-row';
+        hourRow.innerHTML = `<div class="week-hour-label">${formatHourLabel(hour)}</div>`;
+
+        weekDays.forEach(wd => {
+          const slotCell = document.createElement('div');
+          slotCell.className = 'week-slot-cell';
+          slotCell.ondragover = handleDragOver;
+          slotCell.ondragleave = handleDragLeave;
+          slotCell.ondrop = (e) => handleDropToSlot(e, wd.dateStr, hour);
+
+          tasks
+            .filter(t => t.date === wd.dateStr && t.hour === hour && isTaskVisible(t))
+            .forEach(task => slotCell.appendChild(createWeekTimedBlock(task)));
+
+          hourRow.appendChild(slotCell);
+        });
+
+        scrollBox.appendChild(hourRow);
+      }
+
+      wrapper.appendChild(scrollBox);
+      container.appendChild(wrapper);
+    }
+
+    function render() {
+      const oldScroll = document.getElementById('week-scroll-box');
+      const savedScrollTop = oldScroll ? oldScroll.scrollTop : null;
+
+      renderCategoryFilters();
+
+      const poolList = document.getElementById('unscheduled-list');
+      poolList.innerHTML = '';
+      const unscheduled = tasks.filter(t => !t.date && isTaskVisible(t));
+
+      if (unscheduled.length === 0) {
+        poolList.innerHTML = `<div class="empty-tip">暂无当前分类的待安排任务</div>`;
+      } else {
+        const routineTasks = unscheduled.filter(t => t.isRoutine);
+        const onceTasks = unscheduled.filter(t => !t.isRoutine);
+
+        if (routineTasks.length > 0) {
+          const groupTitle = document.createElement('div');
+          groupTitle.className = 'pool-group-title';
+          groupTitle.textContent = '例行任务（拖入日历后保留）';
+          poolList.appendChild(groupTitle);
+          routineTasks.forEach(task => poolList.appendChild(createTaskElement(task, false, false)));
+        }
+
+        if (onceTasks.length > 0) {
+          const groupTitle = document.createElement('div');
+          groupTitle.className = 'pool-group-title';
+          groupTitle.style.marginTop = routineTasks.length > 0 ? '10px' : '4px';
+          groupTitle.textContent = '一次性任务';
+          poolList.appendChild(groupTitle);
+          onceTasks.forEach(task => poolList.appendChild(createTaskElement(task, false, false)));
+        }
+      }
+
+      const container = document.getElementById('calendar-container');
+      container.innerHTML = '';
+      const todayStr = formatDateStr(new Date());
+
+      if (currentView === 'month') {
+        renderMonthView(container, todayStr);
+      } else {
+        renderWeekView(container, todayStr);
+        if (savedScrollTop !== null) {
+          document.getElementById('week-scroll-box').scrollTop = savedScrollTop;
+        }
+      }
+    }
+
+    render();
+  </script>
+</body>
+</html>
+
