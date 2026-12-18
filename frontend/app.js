@@ -38,7 +38,7 @@ const MASTER_HIGHLIGHT_REGEX = new RegExp(
     // 2. IPv4 地址与端口
     "(?<ip>\\b(?:\\d{1,3}\\.){3}\\d{1,3}(?::\\d{1,5})?\\b)",
     // 3. Windows / Unix 文件路径与常见代码/配置文件名
-    "(?<path>(?:[a-zA-Z]:\\\\|\\.{1,2}\\\\)[^\\s\"'<>|:*?\\x00-\\x1f]+(?![>])|\\b[\\w.-]+\\.(?:py|js|html|css|json|sql|db|txt|log|md|sh|bat|ps1|exe|yml|yaml|toml|ini)\\b)",
+    "(?<path>(?:[a-zA-Z]:\\\\|\\.{1,2}\\\\)[^\\s\"'<>|:*?\\x00-\\x1f]+>?|\\b[\\w.-]+\\.(?:py|js|html|css|json|sql|db|txt|log|md|sh|bat|ps1|exe|yml|yaml|toml|ini)\\b)",
     // 4. 双引号 / 单引号字符串
     "(?<str>\"[^\"\\r\\n\\x00-\\x1f]*\"|'[^'\\r\\n\\x00-\\x1f]*')",
     // 5. 错误 / 异常 / 失败 / 4xx-5xx 状态码
