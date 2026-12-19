@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Medium Style Reader</title>
+<style>
+:root {
+  --bg-color: #ffffff;
+  --text-primary: #242424;
+  --text-secondary: #6b6b6b;
+  --accent-color: #1a8917;
+  --highlight-bg: rgba(26, 137, 23, 0.12);
+  --border-color: #f2f2f2;
+  --code-bg: #f8f9fa;
+  --font-serif: Georgia, Cambria, 'Times New Roman', 'Noto Serif SC', 'Songti SC', serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+  --font-mono: 'JetBrains Mono', 'Fira Code', Menlo, Monaco, Consolas, monospace;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  background-color: var(--bg-color);
+  color: var(--text-primary);
+  font-family: var(--font-serif);
+  line-height: 1.85;
+  font-size: 20px;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  padding-bottom: 120px;
+}
+#progress-bar {
+  position: fixed; top: 0; left: 0; height: 3px;
+  background: var(--accent-color); width: 0%; z-index: 1000;
+  transition: width 0.1s ease-out;
+}
+.top-bar {
+  position: sticky; top: 0;
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--border-color);
+  padding: 12px 24px;
+  display: flex; justify-content: space-between; align-items: center;
+  z-index: 999; font-family: var(--font-sans); font-size: 14px; color: var(--text-secondary);
+}
+.toggle-btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 6px 14px; border-radius: 20px;
+  border: 1px solid #e0e0e0; background: #fff; color: var(--text-primary);
+  cursor: pointer; font-size: 13px; font-weight: 500; transition: all 0.2s;
+}
+.toggle-btn.active {
+  border-color: var(--accent-color); color: var(--accent-color);
+  background: rgba(26, 137, 23, 0.05);
+}
+.article-container { max-width: 1360px; width: 92%; margin: 48px auto 0; padding: 0 24px; }
+h1, h2, h3, h4 {
+  font-family: var(--font-sans); font-weight: 700;
+  color: var(--text-primary); letter-spacing: -0.02em; line-height: 1.3;
+}
+h1 { font-size: 40px; margin-bottom: 20px; line-height: 1.2; }
+.article-meta {
+  font-family: var(--font-sans); font-size: 14px; color: var(--text-secondary);
+  margin-bottom: 40px; padding-bottom: 24px;
+  border-bottom: 1px solid var(--border-color); display: flex; gap: 16px;
+}
+h2 { font-size: 28px; margin-top: 52px; margin-bottom: 16px; }
+h3 { font-size: 22px; margin-top: 36px; margin-bottom: 12px; }
+p { margin-bottom: 28px; letter-spacing: 0.01em; word-break: break-word; }
+blockquote {
+  border-left: 3px solid var(--text-primary); padding-left: 20px;
+  margin: 32px 0; font-style: italic; color: #4a4a4a;
+}
+ul, ol { margin: 0 0 28px 28px; }
+li { margin-bottom: 10px; padding-left: 4px; }
+a {
+  color: inherit; text-decoration: underline;
+  text-decoration-color: rgba(36, 36, 36, 0.4);
+  text-underline-offset: 4px; transition: text-decoration-color 0.2s;
+}
+a:hover { text-decoration-color: var(--text-primary); }
+:not(pre) > code {
+  font-family: var(--font-mono); font-size: 0.85em;
+  background-color: var(--code-bg); padding: 3px 6px;
+  border-radius: 4px; color: #d63384; border: 1px solid #ececec;
+}
+.code-wrapper {
+  position: relative; margin: 32px 0;
+  border: 1px solid #e6e8eb; border-radius: 8px;
+  background-color: var(--code-bg); overflow: hidden;
+}
+.code-header {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 8px 16px; background-color: #f1f3f5;
+  border-bottom: 1px solid #e6e8eb;
+  font-family: var(--font-sans); font-size: 12px; color: var(--text-secondary);
+}
+.code-lang { font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: #555; }
+.copy-code-btn {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 4px 10px; font-size: 12px; font-family: var(--font-sans);
+  color: #495057; background-color: #ffffff; border: 1px solid #d0d7de;
+  border-radius: 5px; cursor: pointer; transition: all 0.15s ease;
+}
+.copy-code-btn:hover { background-color: #f3f4f6; border-color: #bbc0c4; color: #242424; }
+.copy-code-btn.copied { border-color: var(--accent-color); color: var(--accent-color); background-color: rgba(26, 137, 23, 0.06); }
+.code-wrapper .codehilite { margin: 0; background: transparent; }
+.code-wrapper pre {
+  margin: 0; padding: 18px 20px; overflow-x: auto;
+  line-height: 1.55; font-family: var(--font-mono); font-size: 14.5px;
+  background: transparent !important;
+}
+.code-wrapper code { font-family: var(--font-mono); background: none; padding: 0; border: none; }
+pre { line-height: 125%; }
+td.linenos .normal { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
+span.linenos { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
+td.linenos .special { color: #000000; background-color: #ffffc0; padding-left: 5px; padding-right: 5px; }
+span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 5px; padding-right: 5px; }
+.codehilite .hll { background-color: #ffffcc }
+.codehilite { background: #f8f8f8; }
+.codehilite .c { color: #3D7B7B; font-style: italic } /* Comment */
+.codehilite .err { border: 1px solid #F00 } /* Error */
+.codehilite .k { color: #008000; font-weight: bold } /* Keyword */
+.codehilite .o { color: #666 } /* Operator */
+.codehilite .ch { color: #3D7B7B; font-style: italic } /* Comment.Hashbang */
+.codehilite .cm { color: #3D7B7B; font-style: italic } /* Comment.Multiline */
+.codehilite .cp { color: #9C6500 } /* Comment.Preproc */
+.codehilite .cpf { color: #3D7B7B; font-style: italic } /* Comment.PreprocFile */
+.codehilite .c1 { color: #3D7B7B; font-style: italic } /* Comment.Single */
+.codehilite .cs { color: #3D7B7B; font-style: italic } /* Comment.Special */
+.codehilite .gd { color: #A00000 } /* Generic.Deleted */
+.codehilite .ge { font-style: italic } /* Generic.Emph */
+.codehilite .ges { font-weight: bold; font-style: italic } /* Generic.EmphStrong */
+.codehilite .gr { color: #E40000 } /* Generic.Error */
+.codehilite .gh { color: #000080; font-weight: bold } /* Generic.Heading */
+.codehilite .gi { color: #008400 } /* Generic.Inserted */
+.codehilite .go { color: #717171 } /* Generic.Output */
+.codehilite .gp { color: #000080; font-weight: bold } /* Generic.Prompt */
+.codehilite .gs { font-weight: bold } /* Generic.Strong */
+.codehilite .gu { color: #800080; font-weight: bold } /* Generic.Subheading */
+.codehilite .gt { color: #04D } /* Generic.Traceback */
+.codehilite .kc { color: #008000; font-weight: bold } /* Keyword.Constant */
+.codehilite .kd { color: #008000; font-weight: bold } /* Keyword.Declaration */
+.codehilite .kn { color: #008000; font-weight: bold } /* Keyword.Namespace */
+.codehilite .kp { color: #008000 } /* Keyword.Pseudo */
+.codehilite .kr { color: #008000; font-weight: bold } /* Keyword.Reserved */
+.codehilite .kt { color: #B00040 } /* Keyword.Type */
+.codehilite .m { color: #666 } /* Literal.Number */
+.codehilite .s { color: #BA2121 } /* Literal.String */
+.codehilite .na { color: #687822 } /* Name.Attribute */
+.codehilite .nb { color: #008000 } /* Name.Builtin */
+.codehilite .nc { color: #00F; font-weight: bold } /* Name.Class */
+.codehilite .no { color: #800 } /* Name.Constant */
+.codehilite .nd { color: #A2F } /* Name.Decorator */
+.codehilite .ni { color: #717171; font-weight: bold } /* Name.Entity */
+.codehilite .ne { color: #CB3F38; font-weight: bold } /* Name.Exception */
+.codehilite .nf { color: #00F } /* Name.Function */
+.codehilite .nl { color: #767600 } /* Name.Label */
+.codehilite .nn { color: #00F; font-weight: bold } /* Name.Namespace */
+.codehilite .nt { color: #008000; font-weight: bold } /* Name.Tag */
+.codehilite .nv { color: #19177C } /* Name.Variable */
+.codehilite .ow { color: #A2F; font-weight: bold } /* Operator.Word */
+.codehilite .w { color: #BBB } /* Text.Whitespace */
+.codehilite .mb { color: #666 } /* Literal.Number.Bin */
+.codehilite .mf { color: #666 } /* Literal.Number.Float */
+.codehilite .mh { color: #666 } /* Literal.Number.Hex */
+.codehilite .mi { color: #666 } /* Literal.Number.Integer */
+.codehilite .mo { color: #666 } /* Literal.Number.Oct */
+.codehilite .sa { color: #BA2121 } /* Literal.String.Affix */
+.codehilite .sb { color: #BA2121 } /* Literal.String.Backtick */
+.codehilite .sc { color: #BA2121 } /* Literal.String.Char */
+.codehilite .dl { color: #BA2121 } /* Literal.String.Delimiter */
+.codehilite .sd { color: #BA2121; font-style: italic } /* Literal.String.Doc */
+.codehilite .s2 { color: #BA2121 } /* Literal.String.Double */
+.codehilite .se { color: #AA5D1F; font-weight: bold } /* Literal.String.Escape */
+.codehilite .sh { color: #BA2121 } /* Literal.String.Heredoc */
+.codehilite .si { color: #A45A77; font-weight: bold } /* Literal.String.Interpol */
+.codehilite .sx { color: #008000 } /* Literal.String.Other */
+.codehilite .sr { color: #A45A77 } /* Literal.String.Regex */
+.codehilite .s1 { color: #BA2121 } /* Literal.String.Single */
+.codehilite .ss { color: #19177C } /* Literal.String.Symbol */
+.codehilite .bp { color: #008000 } /* Name.Builtin.Pseudo */
+.codehilite .fm { color: #00F } /* Name.Function.Magic */
+.codehilite .vc { color: #19177C } /* Name.Variable.Class */
+.codehilite .vg { color: #19177C } /* Name.Variable.Global */
+.codehilite .vi { color: #19177C } /* Name.Variable.Instance */
+.codehilite .vm { color: #19177C } /* Name.Variable.Magic */
+.codehilite .il { color: #666 } /* Literal.Number.Integer.Long */
+table { width: 100%; border-collapse: collapse; margin: 32px 0; font-family: var(--font-sans); font-size: 16px; }
+th, td { border-bottom: 1px solid #e6e6e6; padding: 12px 16px; text-align: left; }
+th { font-weight: 600; background-color: #fafafa; }
+img { max-width: 100%; height: auto; display: block; margin: 36px auto; border-radius: 4px; }
+hr { border: none; text-align: center; margin: 48px 0; }
+hr::before { content: '...'; font-size: 28px; letter-spacing: 16px; color: var(--text-secondary); }
+body.seg-enabled .seg-word {
+  cursor: pointer; border-radius: 4px; padding: 1px 2px; margin: 0 -1px;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+body.seg-enabled .seg-word:hover {
+  background-color: var(--highlight-bg); color: var(--accent-color);
+  box-shadow: 0 0 0 1px rgba(26, 137, 23, 0.25);
+}
+body.seg-enabled .seg-word:active { transform: scale(0.97); background-color: rgba(26, 137, 23, 0.25); }
+/* 划词添加词库悬浮气泡 */
+#dict-popover {
+  position: absolute; display: none; align-items: center; gap: 6px;
+  background: #242424; color: #ffffff; padding: 6px 12px;
+  border-radius: 20px; font-family: var(--font-sans); font-size: 13px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2); z-index: 2500;
+  cursor: pointer; user-select: none; transition: transform 0.12s ease, background 0.15s;
+}
+#dict-popover:hover { background: var(--accent-color); transform: translateY(-1px); }
+#copy-toast {
+  position: fixed; bottom: 36px; left: 50%;
+  transform: translateX(-50%) translateY(20px);
+  background: #242424; color: #ffffff; font-family: var(--font-sans);
+  font-size: 14px; padding: 10px 20px; border-radius: 24px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.15);
+  opacity: 0; pointer-events: none;
+  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1); z-index: 2000;
+}
+#copy-toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+@media (max-width: 768px) {
+  body { font-size: 18px; }
+  h1 { font-size: 32px; }
+  h2 { font-size: 24px; }
+  .article-container { margin-top: 32px; }
+}
+</style>
+</head>
+<body class="seg-enabled">
+<div id="progress-bar"></div>
+<div class="top-bar">
+  <span>点击词语一键复制 · 鼠标划选多个词可「+ 加入词库」</span>
+  <button id="toggle-seg" class="toggle-btn active" title="开启或关闭点击分词复制">
+    <span>✦ 分词复制：已开启</span>
+  </button>
+</div>
+<main class="article-container">
+<p><span class="seg-word">可以</span><span class="seg-word">用</span><span class="seg-word">一个</span>“<span class="seg-word">现代</span><span class="seg-word">大型</span><span class="seg-word">餐饮</span><span class="seg-word">连锁店</span>”<span class="seg-word">的</span><span class="seg-word">例子</span><span class="seg-word">来</span><span class="seg-word">通俗</span><span class="seg-word">地</span><span class="seg-word">理解</span><span class="seg-word">它们</span><span class="seg-word">的</span><span class="seg-word">关系</span>。</p>
+<hr/>
+<h3 id="1"><span class="seg-word">1</span>. <span class="seg-word">先</span><span class="seg-word">分别</span><span class="seg-word">认识</span><span class="seg-word">它</span><span class="seg-word">俩</span><span class="seg-word">是</span><span class="seg-word">谁</span></h3>
+<ul>
+<li><strong><span class="seg-word">实时数仓</span>（<span class="seg-word">Real</span>-<span class="seg-word">time</span> <span class="seg-word">Data</span> <span class="seg-word">Warehouse</span>）：</strong>
+<span class="seg-word">相当于</span><span class="seg-word">一家</span>“<span class="seg-word">24</span><span class="seg-word">小时</span><span class="seg-word">随时</span><span class="seg-word">更新</span><span class="seg-word">账本</span><span class="seg-word">的</span><span class="seg-word">透明</span><span class="seg-word">厨房</span>+<span class="seg-word">总控室</span>”<strong>。
+<span class="seg-word">传统</span><span class="seg-word">数仓</span>（<span class="seg-word">离线数仓</span>）<span class="seg-word">是</span><span class="seg-word">今天</span><span class="seg-word">晚上</span><span class="seg-word">打烊</span><span class="seg-word">后</span>，<span class="seg-word">把</span><span class="seg-word">一天</span><span class="seg-word">的</span><span class="seg-word">账本</span><span class="seg-word">收上来</span><span class="seg-word">算一算</span>，<span class="seg-word">第二天</span><span class="seg-word">早上</span><span class="seg-word">老板</span><span class="seg-word">才能</span><span class="seg-word">看到</span><span class="seg-word">报表</span>；<span class="seg-word">而</span></strong><span class="seg-word">实时数仓</span><strong><span class="seg-word">是</span><span class="seg-word">每</span><span class="seg-word">卖出</span><span class="seg-word">一杯</span><span class="seg-word">奶茶</span>、<span class="seg-word">每</span><span class="seg-word">消耗</span><span class="seg-word">一</span><span class="seg-word">克</span><span class="seg-word">茶叶</span>，<span class="seg-word">总控室</span><span class="seg-word">大屏</span><span class="seg-word">上</span><span class="seg-word">的</span><span class="seg-word">营业额</span><span class="seg-word">和</span><span class="seg-word">库存</span><span class="seg-word">数字</span></strong><span class="seg-word">下</span><span class="seg-word">一秒</span><span class="seg-word">就</span><span class="seg-word">跟着</span><span class="seg-word">跳动</span>。</li>
+<li><strong><span class="seg-word">Apache Flink</span>（<span class="seg-word">简称</span> <span class="seg-word">Flink</span>）：</strong>
+<span class="seg-word">相当于</span><span class="seg-word">这个</span><span class="seg-word">透明</span><span class="seg-word">厨房</span><span class="seg-word">里</span>“<span class="seg-word">手速</span><span class="seg-word">极快</span>、<span class="seg-word">永不</span><span class="seg-word">疲倦</span><span class="seg-word">的</span><span class="seg-word">超级</span><span class="seg-word">流水线</span><span class="seg-word">厨师</span>/<span class="seg-word">分拣</span><span class="seg-word">员</span>”<strong>。
+<span class="seg-word">它</span><span class="seg-word">自己</span></strong><span class="seg-word">不</span><span class="seg-word">长期</span><span class="seg-word">囤积</span><span class="seg-word">食材</span>（<span class="seg-word">数据</span>），<span class="seg-word">但</span><span class="seg-word">它</span><span class="seg-word">擅长</span><span class="seg-word">处理</span><span class="seg-word">源源不断</span><span class="seg-word">涌来</span><span class="seg-word">的</span><span class="seg-word">原材料</span>（<span class="seg-word">数据流</span>）：<span class="seg-word">洗菜</span>、<span class="seg-word">切菜</span>、<span class="seg-word">按</span><span class="seg-word">规则</span><span class="seg-word">炒</span><span class="seg-word">好</span>、<span class="seg-word">算好</span><span class="seg-word">账</span>，<span class="seg-word">然后</span><span class="seg-word">立刻</span><span class="seg-word">端</span><span class="seg-word">给</span><span class="seg-word">下</span><span class="seg-word">一个</span><span class="seg-word">环节</span>。</li>
+</ul>
+<hr/>
+<h3 id="2"><span class="seg-word">2</span>. <span class="seg-word">它</span><span class="seg-word">俩</span><span class="seg-word">到底</span><span class="seg-word">是</span><span class="seg-word">什么</span><span class="seg-word">关系</span>？</h3>
+<p><span class="seg-word">一句</span><span class="seg-word">话</span><span class="seg-word">总结</span>：<strong><span class="seg-word">实时数仓</span><span class="seg-word">是</span><span class="seg-word">一个</span>“<span class="seg-word">系统</span>/<span class="seg-word">架构</span><span class="seg-word">目标</span>”，<span class="seg-word">而</span> <span class="seg-word">Flink</span> <span class="seg-word">是</span><span class="seg-word">实现</span><span class="seg-word">这个</span><span class="seg-word">目标</span><span class="seg-word">最</span><span class="seg-word">核心</span><span class="seg-word">的</span>“<span class="seg-word">计算</span><span class="seg-word">引擎</span>/<span class="seg-word">搬运工</span>”。</strong></p>
+<p><span class="seg-word">具体来说</span>，<span class="seg-word">Flink</span> <span class="seg-word">在</span><span class="seg-word">实时数仓</span><span class="seg-word">里</span><span class="seg-word">主要</span><span class="seg-word">干</span><span class="seg-word">三件</span><span class="seg-word">事</span>：</p>
+<table>
+<thead>
+<tr>
+<th><span class="seg-word">角色</span><span class="seg-word">比喻</span></th>
+<th><span class="seg-word">在</span><span class="seg-word">实时数仓</span><span class="seg-word">中</span><span class="seg-word">的</span><span class="seg-word">工作</span></th>
+<th><span class="seg-word">通俗</span><span class="seg-word">解释</span></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong><span class="seg-word">传送带</span> &amp; <span class="seg-word">清洗</span><span class="seg-word">工</span></strong></td>
+<td><strong><span class="seg-word">数据</span><span class="seg-word">接入</span><span class="seg-word">与</span><span class="seg-word">清洗</span>（<span class="seg-word">ETL</span>）</strong></td>
+<td><span class="seg-word">把</span><span class="seg-word">各个</span> <span class="seg-word">App</span>、<span class="seg-word">小</span><span class="seg-word">程序</span>、<span class="seg-word">服务器</span><span class="seg-word">每秒</span><span class="seg-word">产生</span><span class="seg-word">的</span><span class="seg-word">杂乱</span><span class="seg-word">日志</span><span class="seg-word">接过</span><span class="seg-word">来</span>，<span class="seg-word">去掉</span><span class="seg-word">垃圾</span><span class="seg-word">数据</span>，<span class="seg-word">整理</span><span class="seg-word">成</span><span class="seg-word">统一</span><span class="seg-word">格式</span>。</td>
+</tr>
+<tr>
+<td><strong><span class="seg-word">超级</span><span class="seg-word">加工厂</span></strong></td>
+<td><strong><span class="seg-word">实时</span><span class="seg-word">计算</span><span class="seg-word">与</span><span class="seg-word">聚合</span></strong></td>
+<td><span class="seg-word">比如</span><span class="seg-word">一边</span><span class="seg-word">接</span><span class="seg-word">订单</span>，<span class="seg-word">一边</span><span class="seg-word">实时</span><span class="seg-word">算</span><span class="seg-word">出</span>“<span class="seg-word">过去</span> <span class="seg-word">5</span> <span class="seg-word">分钟</span><span class="seg-word">内</span>，<span class="seg-word">北京地区</span><span class="seg-word">的</span><span class="seg-word">总</span><span class="seg-word">销售额</span><span class="seg-word">是</span><span class="seg-word">多少</span>”。</td>
+</tr>
+<tr>
+<td><strong><span class="seg-word">精准</span><span class="seg-word">快递</span><span class="seg-word">员</span></strong></td>
+<td><strong><span class="seg-word">数据</span><span class="seg-word">分发</span><span class="seg-word">与</span><span class="seg-word">写入</span></strong></td>
+<td><span class="seg-word">把</span><span class="seg-word">算</span><span class="seg-word">好</span><span class="seg-word">的</span><span class="seg-word">结果</span>，<span class="seg-word">或者</span><span class="seg-word">整理</span><span class="seg-word">好</span><span class="seg-word">的</span><span class="seg-word">干净</span><span class="seg-word">数据</span>，<span class="seg-word">实时</span><span class="seg-word">送</span><span class="seg-word">进</span><span class="seg-word">存储系统</span>（<span class="seg-word">比如</span> <span class="seg-word">ClickHouse</span>、<span class="seg-word">Doris</span>、<span class="seg-word">StarRocks</span> <span class="seg-word">等</span><span class="seg-word">分析</span><span class="seg-word">型</span><span class="seg-word">数据库</span>）<span class="seg-word">里</span>，<span class="seg-word">方便</span><span class="seg-word">大屏</span><span class="seg-word">直接</span><span class="seg-word">查</span>。</td>
+</tr>
+</tbody>
+</table>
+<hr/>
+<h3 id="3"><span class="seg-word">3</span>. <span class="seg-word">完整</span><span class="seg-word">流程</span><span class="seg-word">串</span><span class="seg-word">起来</span><span class="seg-word">看</span></h3>
+<p><span class="seg-word">假设</span><span class="seg-word">你</span><span class="seg-word">在</span><span class="seg-word">搭建</span><span class="seg-word">一个</span><span class="seg-word">双十</span><span class="seg-word">一</span><span class="seg-word">实时</span><span class="seg-word">销售</span><span class="seg-word">大屏</span>（<span class="seg-word">实时数仓</span>）：</p>
+<ol>
+<li><strong><span class="seg-word">源头</span>：</strong> <span class="seg-word">用户</span><span class="seg-word">疯狂</span><span class="seg-word">下单</span>（<span class="seg-word">数据</span><span class="seg-word">不断</span><span class="seg-word">产生</span>）。</li>
+<li><strong><span class="seg-word">中转站</span>（<span class="seg-word">Kafka</span>）：</strong> <span class="seg-word">订单</span><span class="seg-word">数据</span><span class="seg-word">先排</span><span class="seg-word">着</span><span class="seg-word">队</span><span class="seg-word">进入</span><span class="seg-word">消息</span><span class="seg-word">队列</span>，<span class="seg-word">防止</span><span class="seg-word">把</span><span class="seg-word">后面</span><span class="seg-word">挤爆</span>。</li>
+<li><strong><span class="seg-word">加工</span><span class="seg-word">核心</span>（<span class="seg-word">Flink</span>）：</strong> <span class="seg-word">Flink</span> <span class="seg-word">从</span><span class="seg-word">队列</span><span class="seg-word">里</span><span class="seg-word">一条条</span><span class="seg-word">抓</span><span class="seg-word">数据</span>，<span class="seg-word">实时</span><span class="seg-word">过滤</span><span class="seg-word">掉</span><span class="seg-word">取消</span><span class="seg-word">的</span><span class="seg-word">订单</span>、<span class="seg-word">补全</span><span class="seg-word">商品信息</span>、<span class="seg-word">算</span><span class="seg-word">出</span><span class="seg-word">实时</span><span class="seg-word">总额</span>。</li>
+<li><strong><span class="seg-word">存储</span><span class="seg-word">与</span><span class="seg-word">展示</span>（<span class="seg-word">ClickHouse</span> / <span class="seg-word">Doris</span> <span class="seg-word">等</span>）：</strong> <span class="seg-word">把</span> <span class="seg-word">Flink</span> <span class="seg-word">算好</span><span class="seg-word">的</span><span class="seg-word">结果</span><span class="seg-word">存</span><span class="seg-word">起来</span>，<span class="seg-word">大屏</span><span class="seg-word">直接</span><span class="seg-word">从</span><span class="seg-word">这里</span><span class="seg-word">读取</span><span class="seg-word">并</span><span class="seg-word">展示</span><span class="seg-word">图表</span>。</li>
+</ol>
+<p><em>（<span class="seg-word">注</span>：<span class="seg-word">整套</span> <span class="seg-word">1</span>→<span class="seg-word">2</span>→<span class="seg-word">3</span>→<span class="seg-word">4</span> <span class="seg-word">加</span><span class="seg-word">起来</span>，<span class="seg-word">才</span><span class="seg-word">叫</span><strong><span class="seg-word">实时数仓</span></strong>；<span class="seg-word">Flink</span> <span class="seg-word">只是</span><span class="seg-word">其中</span><span class="seg-word">最</span><span class="seg-word">关键</span><span class="seg-word">的</span><span class="seg-word">第</span> <span class="seg-word">3</span> <span class="seg-word">步</span>。）</em></p>
+<hr/>
+<h3 id="4"><span class="seg-word">4</span>. <span class="seg-word">常见</span><span class="seg-word">误区</span><span class="seg-word">澄清</span></h3>
+<ul>
+<li><strong>“<span class="seg-word">用</span><span class="seg-word">了</span> <span class="seg-word">Flink</span> <span class="seg-word">就是</span><span class="seg-word">实时数仓</span><span class="seg-word">了</span><span class="seg-word">吗</span>？”</strong>
+<span class="seg-word">不是</span>。<span class="seg-word">Flink</span> <span class="seg-word">只</span><span class="seg-word">负责</span>“<span class="seg-word">算</span>”，<span class="seg-word">不</span><span class="seg-word">负责</span>“<span class="seg-word">长期</span><span class="seg-word">存</span>”<span class="seg-word">和</span>“<span class="seg-word">给</span><span class="seg-word">别人</span><span class="seg-word">查</span>”。<span class="seg-word">光有</span><span class="seg-word">超级</span><span class="seg-word">厨师</span><span class="seg-word">没有</span><span class="seg-word">货架</span>（<span class="seg-word">存储</span>）<span class="seg-word">和</span><span class="seg-word">展示台</span>（<span class="seg-word">查询</span><span class="seg-word">引擎</span>），<span class="seg-word">撑</span><span class="seg-word">不起</span><span class="seg-word">整个</span><span class="seg-word">数仓</span>。</li>
+<li><strong>“<span class="seg-word">实时数仓</span><span class="seg-word">必须</span><span class="seg-word">用</span> <span class="seg-word">Flink</span> <span class="seg-word">吗</span>？”</strong>
+<span class="seg-word">不</span><span class="seg-word">一定</span>，<span class="seg-word">但</span><span class="seg-word">目前</span> <span class="seg-word">Flink</span> <span class="seg-word">是</span><span class="seg-word">最</span><span class="seg-word">主流</span><span class="seg-word">的</span><span class="seg-word">选择</span>。<span class="seg-word">就</span><span class="seg-word">像</span><span class="seg-word">开</span><span class="seg-word">餐厅</span><span class="seg-word">你</span><span class="seg-word">可以</span><span class="seg-word">用</span><span class="seg-word">普通</span><span class="seg-word">厨师</span>（<span class="seg-word">比如</span> <span class="seg-word">Spark Streaming</span>、<span class="seg-word">Kafka</span> <span class="seg-word">Streams</span>），<span class="seg-word">但</span><span class="seg-word">因为</span> <span class="seg-word">Flink</span> <span class="seg-word">延迟</span><span class="seg-word">极低</span>（<span class="seg-word">毫秒</span><span class="seg-word">级</span>）、<span class="seg-word">不</span><span class="seg-word">丢</span><span class="seg-word">数据</span><span class="seg-word">且</span><span class="seg-word">精准</span>，<span class="seg-word">大家</span><span class="seg-word">做</span><span class="seg-word">实时数仓</span><span class="seg-word">时</span> <span class="seg-word">90%</span> <span class="seg-word">的</span><span class="seg-word">情况</span><span class="seg-word">都</span><span class="seg-word">会</span><span class="seg-word">选</span><span class="seg-word">它</span>。</li>
+</ul>
+</main>
+<div id="dict-popover"></div>
+<div id="copy-toast"></div>
+<script>
+window.addEventListener('scroll', () => {
+  const scrollTop = window.scrollY;
+  const docHeight = document.documentElement.scrollHeight - window.innerHeight;
+  const progress = docHeight > 0 ? (scrollTop / docHeight) * 100 : 0;
+  document.getElementById('progress-bar').style.width = progress + '%';
+});
+const toggleBtn = document.getElementById('toggle-seg');
+toggleBtn.addEventListener('click', () => {
+  document.body.classList.toggle('seg-enabled');
+  const isEnabled = document.body.classList.contains('seg-enabled');
+  toggleBtn.classList.toggle('active', isEnabled);
+  toggleBtn.innerHTML = isEnabled ? '<span>✦ 分词复制：已开启</span>' : '<span>✧ 分词复制：已关闭</span>';
+});
+let toastTimer = null;
+function showToast(message) {
+  const toast = document.getElementById('copy-toast');
+  toast.textContent = message;
+  toast.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { toast.classList.remove('show'); }, 2000);
+}
+async function copyToClipboard(text, toastMessage) {
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast(toastMessage);
+  } catch (err) {
+    const textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.style.position = 'fixed';
+    textarea.style.opacity = '0';
+    document.body.appendChild(textarea);
+    textarea.select();
+    document.execCommand('copy');
+    document.body.removeChild(textarea);
+    showToast(toastMessage);
+  }
+}
+function mergeNewWordInDOM(newWord) {
+  const container = document.querySelector('.article-container');
+  if (!container) return;
+  const normalizedTarget = newWord.replace(/\s+/g, ' ').trim();
+  const blocks = container.querySelectorAll('p, li, blockquote, h1, h2, h3, h4, td, th');
+  blocks.forEach(block => {
+    if (block.closest('.code-wrapper')) return;
+    const children = Array.from(block.childNodes);
+    for (let i = 0; i < children.length; i++) {
+      let combined = '';
+      let matchedNodes = [];
+      for (let j = i; j < children.length; j++) {
+        const node = children[j];
+        if (node.nodeType === Node.ELEMENT_NODE && node.classList.contains('seg-word')) {
+          combined += node.textContent;
+          matchedNodes.push(node);
+        } else if (node.nodeType === Node.TEXT_NODE) {
+          combined += node.textContent;
+          matchedNodes.push(node);
+        } else {
+          break;
+        }
+        const normalizedCombined = combined.replace(/\s+/g, ' ').trim();
+        if (normalizedCombined === normalizedTarget && matchedNodes.length >= 1) {
+          const hasMultipleOrDiff = matchedNodes.length > 1 || !(matchedNodes[0].nodeType === Node.ELEMENT_NODE && matchedNodes[0].classList.contains('seg-word'));
+          if (hasMultipleOrDiff) {
+            const newSpan = document.createElement('span');
+            newSpan.className = 'seg-word';
+            newSpan.textContent = newWord;
+            block.insertBefore(newSpan, matchedNodes[0]);
+            matchedNodes.forEach(n => n.remove());
+          }
+          break;
+        }
+        if (normalizedCombined.length > normalizedTarget.length) break;
+      }
+    }
+  });
+}
+const dictPopover = document.getElementById('dict-popover');
+let selectedPhrase = '';
+let ignoreNextClick = false;
+document.addEventListener('mouseup', (e) => {
+  if (e.target.closest('#dict-popover')) return;
+  setTimeout(() => {
+    const sel = window.getSelection();
+    const text = sel ? sel.toString().trim() : '';
+    const anchorNode = sel && sel.anchorNode ? (sel.anchorNode.nodeType === 3 ? sel.anchorNode.parentElement : sel.anchorNode) : null;
+    if (text && text.length >= 2 && text.length <= 20 && !text.includes('\n') && anchorNode && anchorNode.closest('.article-container') && !anchorNode.closest('.code-wrapper')) {
+      selectedPhrase = text;
+      ignoreNextClick = true;
+      const range = sel.getRangeAt(0);
+      const rect = range.getBoundingClientRect();
+      dictPopover.textContent = '+ 加入词库: "' + text + '"';
+      dictPopover.style.display = 'inline-flex';
+      dictPopover.style.top = (window.scrollY + rect.top - 42) + 'px';
+      dictPopover.style.left = Math.max(12, window.scrollX + rect.left) + 'px';
+    } else {
+      dictPopover.style.display = 'none';
+      selectedPhrase = '';
+    }
+  }, 10);
+});
+dictPopover.addEventListener('mousedown', async (e) => {
+  e.preventDefault();
+  e.stopPropagation();
+  if (!selectedPhrase) return;
+  const wordToAdd = selectedPhrase;
+  dictPopover.style.display = 'none';
+  window.getSelection().removeAllRanges();
+  try {
+    const res = await fetch('/api/add-word', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ word: wordToAdd })
+    });
+    const data = await res.json();
+    if (data.ok) {
+      mergeNewWordInDOM(wordToAdd);
+      copyToClipboard(wordToAdd, '已加入词库并复制: "' + wordToAdd + '"');
+    } else {
+      showToast('添加失败: ' + (data.error || '未知错误'));
+    }
+  } catch (err) {
+    showToast('当前为静态文件模式，请通过脚本启动本地服务以保存词库');
+  }
+});
+document.addEventListener('click', (e) => {
+  if (ignoreNextClick) {
+    ignoreNextClick = false;
+    return;
+  }
+  const copyBtn = e.target.closest('.copy-code-btn');
+  if (copyBtn) {
+    const wrapper = copyBtn.closest('.code-wrapper');
+    const preBlock = wrapper ? wrapper.querySelector('pre') : null;
+    if (preBlock) {
+      const codeText = preBlock.innerText;
+      copyToClipboard(codeText, '已复制完整代码块');
+      const originalHtml = copyBtn.innerHTML;
+      copyBtn.classList.add('copied');
+      copyBtn.innerHTML = '✓ 已复制';
+      setTimeout(() => {
+        copyBtn.classList.remove('copied');
+        copyBtn.innerHTML = originalHtml;
+      }, 1800);
+    }
+    return;
+  }
+  if (!document.body.classList.contains('seg-enabled')) return;
+  const target = e.target.closest('.seg-word');
+  if (target) {
+    const selection = window.getSelection().toString();
+    if (selection && selection.length > 0) return;
+    const word = target.textContent.trim();
+    if (word) {
+      copyToClipboard(word, '已复制: "' + word + '"');
+    }
+  }
+});
+</script>
+</body>
+</html>

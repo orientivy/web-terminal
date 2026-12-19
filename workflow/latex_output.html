@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LaTeX 排版阅读器</title>
+<style>
+:root {
+  --bg-color: #ffffff;
+  --text-primary: #242424;
+  --text-secondary: #6b6b6b;
+  --accent-color: #1a8917;
+  --highlight-bg: rgba(26, 137, 23, 0.12);
+  --border-color: #ececec;
+  --math-bg: #f8f9fa;
+  --font-serif: Georgia, Cambria, 'Times New Roman', 'Noto Serif SC', 'Songti SC', serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+  --font-mono: 'JetBrains Mono', 'Fira Code', Menlo, Monaco, Consolas, monospace;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  background-color: var(--bg-color);
+  color: var(--text-primary);
+  font-family: var(--font-serif);
+  line-height: 1.9;
+  font-size: 20px;
+  -webkit-font-smoothing: antialiased;
+  padding-bottom: 120px;
+}
+#progress-bar {
+  position: fixed; top: 0; left: 0; height: 3px;
+  background: var(--accent-color); width: 0%; z-index: 1000;
+  transition: width 0.1s ease-out;
+}
+.top-bar {
+  position: sticky; top: 0;
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--border-color);
+  padding: 12px 24px;
+  display: flex; justify-content: space-between; align-items: center;
+  z-index: 999; font-family: var(--font-sans); font-size: 14px; color: var(--text-secondary);
+}
+.toggle-btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 6px 14px; border-radius: 20px;
+  border: 1px solid #e0e0e0; background: #fff; color: var(--text-primary);
+  cursor: pointer; font-size: 13px; font-weight: 500; transition: all 0.2s;
+}
+.toggle-btn.active {
+  border-color: var(--accent-color); color: var(--accent-color);
+  background: rgba(26, 137, 23, 0.05);
+}
+.article-container { max-width: 1360px; width: 92%; margin: 48px auto 0; padding: 0 24px; }
+h1, h2, h3, h4 {
+  font-family: var(--font-sans); font-weight: 700;
+  color: var(--text-primary); letter-spacing: -0.02em; line-height: 1.35;
+}
+h1 { font-size: 38px; margin-bottom: 16px; }
+.article-meta {
+  font-family: var(--font-sans); font-size: 14px; color: var(--text-secondary);
+  margin-bottom: 40px; padding-bottom: 20px;
+  border-bottom: 1px solid var(--border-color);
+}
+h2 { font-size: 28px; margin-top: 48px; margin-bottom: 16px; }
+h3 { font-size: 22px; margin-top: 36px; margin-bottom: 12px; }
+p { margin-bottom: 26px; word-break: break-word; }
+ul, ol { margin: 0 0 28px 28px; }
+li { margin-bottom: 10px; padding-left: 4px; }
+blockquote {
+  border-left: 3px solid var(--text-primary); padding-left: 20px;
+  margin: 32px 0; font-style: italic; color: #4a4a4a;
+}
+.math-block-wrapper {
+  position: relative; margin: 28px 0; padding: 24px 28px;
+  background: var(--math-bg); border: 1px solid #e6e8eb; border-radius: 8px;
+  overflow-x: auto; text-align: center;
+}
+.tikz-block-wrapper {
+  position: relative; margin: 32px 0; padding: 32px 24px;
+  background: #ffffff; border: 1px solid #e6e8eb; border-radius: 8px;
+  overflow-x: auto; text-align: center;
+}
+.tikz-block-wrapper svg { width: 100%; max-width: 100%; height: auto; max-height: 82vh; margin: 0 auto; display: block; }
+.copy-latex-btn {
+  position: absolute; top: 8px; right: 10px;
+  padding: 4px 10px; font-size: 12px; font-family: var(--font-sans);
+  color: #495057; background: #ffffff; border: 1px solid #d0d7de;
+  border-radius: 5px; cursor: pointer; opacity: 0.75; transition: all 0.15s; z-index: 10;
+}
+.math-block-wrapper:hover .copy-latex-btn, .tikz-block-wrapper:hover .copy-latex-btn { opacity: 1; }
+.copy-latex-btn:hover { background: #f3f4f6; color: #242424; }
+.copy-latex-btn.copied { border-color: var(--accent-color); color: var(--accent-color); opacity: 1; }
+.math-inline { padding: 0 3px; cursor: pointer; border-radius: 3px; }
+.math-inline:hover { background-color: rgba(26, 137, 23, 0.08); }
+body.seg-enabled .seg-word {
+  cursor: pointer; border-radius: 4px; padding: 1px 2px; margin: 0 -1px;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+body.seg-enabled .seg-word:hover {
+  background-color: var(--highlight-bg); color: var(--accent-color);
+  box-shadow: 0 0 0 1px rgba(26, 137, 23, 0.25);
+}
+.latex-env {
+  margin: 28px 0; padding: 18px 24px;
+  background: #fdfdfd; border-left: 4px solid var(--accent-color);
+  border-top: 1px solid #f0f0f0; border-right: 1px solid #f0f0f0; border-bottom: 1px solid #f0f0f0;
+  border-radius: 0 6px 6px 0;
+}
+.latex-env-title {
+  font-family: var(--font-sans); font-weight: 700; font-size: 16px;
+  color: var(--accent-color); margin-bottom: 8px;
+}
+#copy-toast {
+  position: fixed; bottom: 36px; left: 50%;
+  transform: translateX(-50%) translateY(20px);
+  background: #242424; color: #ffffff; font-family: var(--font-sans);
+  font-size: 14px; padding: 10px 20px; border-radius: 24px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.15);
+  opacity: 0; pointer-events: none;
+  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1); z-index: 2000;
+}
+#copy-toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+</style>
+<script>
+window.MathJax = {
+  tex: {
+    inlineMath: [['$', '$'], ['\\(', '\\)']],
+    displayMath: [['$$', '$$'], ['\\[', '\\]']],
+    processEscapes: true
+  },
+  options: { skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'svg'] }
+};
+</script>
+<script id="MathJax-script" async src="https://jsdelivr.net"></script>
+</head>
+<body class="seg-enabled">
+<div id="progress-bar"></div>
+<div class="top-bar">
+  <span>LaTeX 优雅排版 · 支持中文 TikZ 矢量编译 · 点击词语复制关键词</span>
+  <button id="toggle-seg" class="toggle-btn active" title="开启或关闭点击分词复制">
+    <span>✦ 分词复制：已开启</span>
+  </button>
+</div>
+<main class="article-container">
+<h1>LaTeX 排版阅读器</h1>
+<div class="article-meta">点击公式/图形右上角可复制源码 · 点击正文词语可一键复制</div>
+
+<div class="tikz-block-wrapper" data-latex="\begin{tikzpicture}[
+    font=\sffamily\footnotesize,
+    role/.style={
+        rectangle, rounded corners=4pt,
+        fill=headerBg, text=white,
+        font=\sffamily\small\bfseries,
+        text width=3.4cm, minimum width=3.6cm, minimum height=0.95cm,
+        align=center
+    },
+    subnode/.style={
+        rectangle, rounded corners=5pt,
+        draw=subBorder, fill=subFill, line width=1pt,
+        text width=3.1cm, minimum height=1.15cm,
+        align=center, inner sep=6pt
+    },
+    rednode/.style={
+        rectangle, rounded corners=5pt,
+        draw=redBorder, fill=redFill, line width=1pt,
+        text width=3.1cm, minimum height=1.15cm,
+        align=center, inner sep=6pt
+    },
+    navnode/.style={
+        rectangle, rounded corners=5pt,
+        draw=navBorder, fill=navFill, line width=1pt,
+        text width=3.1cm, minimum height=1.15cm,
+        align=center, inner sep=6pt
+    },
+    time/.style={
+        rectangle, rounded corners=3pt,
+        fill=timeBadge, text=white,
+        font=\sffamily\scriptsize\bfseries,
+        inner xsep=5pt, inner ysep=2.5pt
+    },
+    info/.style={
+        -{Stealth[length=6pt, width=4.5pt]},
+        draw=infoArrow, line width=0.9pt
+    },
+    fund/.style={
+        -{Stealth[length=6pt, width=4.5pt]},
+        draw=fundArrow, line width=1.15pt, dashed
+    },
+    edgelabel/.style={
+        font=\sffamily\scriptsize,
+        fill=white, inner sep=1.5pt,
+        text=slate!80!black
+    }
+]
+
+
+\node[font=\sffamily\Large\bfseries, text=headerBg, anchor=west] (title) at (-0.8, 1.85) {常见开放式基金交易与资金清算流程图};
+
+\begin{scope}[shift={(9.8, 1.85)}]
+    \draw[info] (0, 0.16) -- (0.85, 0.16) node[right, text=black, font=\scriptsize] {信息 / 指令流};
+    \draw[fund] (0, -0.22) -- (0.85, -0.22) node[right, text=black, font=\scriptsize] {资金清算流};
+    \node[subnode, minimum height=0.34cm, text width=0.45cm, inner sep=1pt] at (3.2, 0.16) {};
+    \node[right, font=\scriptsize] at (3.5, 0.16) {申购流程};
+    \node[rednode, minimum height=0.34cm, text width=0.45cm, inner sep=1pt] at (3.2, -0.22) {};
+    \node[right, font=\scriptsize] at (3.5, -0.22) {赎回流程};
+\end{scope}
+
+
+\node[role] (r1) at (1.5, 0.5) {投资者\\(个人 / 机构)};
+\node[role] (r2) at (5.5, 0.5) {代销机构 / 销售渠道\\(银行 / 券商 / 三方)};
+\node[role] (r3) at (9.5, 0.5) {基金管理人\\(运营部 / TA登记机构)};
+\node[role] (r4) at (13.5, 0.5) {基金托管人\\(商业银行托管部)};
+
+
+\node[time] (t_sub1) at (-0.75, -1.25) {T 日};
+\node[subnode] (s1) at (1.5, -1.25) {\textbf{提交申购申请}\\填写申购金额并划转资金};
+\node[subnode] (s2) at (5.5, -1.25) {\textbf{冻结/归集资金}\\校验账户，转发申购指令};
+\node[subnode] (s3) at (9.5, -1.25) {\textbf{接收申购指令}\\TA系统汇总全市场申请};
+
+
+\node[time] (t_nav) at (-0.75, -3.15) {T日收盘后};
+\node[navnode] (n1) at (9.5, -3.15) {\textbf{核算基金净值}\\根据收盘行情计算 NAV};
+\node[navnode] (n2) at (13.5, -3.15) {\textbf{复核与公告净值}\\托管行复核无误后发布};
+
+
+\node[time] (t_sub2) at (-0.75, -5.05) {T+1 日};
+\node[subnode] (s6) at (1.5, -5.05) {\textbf{接收确认结果}\\获得份额，T+2起可赎回};
+\node[subnode] (s5) at (5.5, -5.05) {\textbf{反馈结果与划款}\\向客户推送确认单；划出款项};
+\node[subnode] (s4) at (9.5, -5.05) {\textbf{申购份额确认}\\按T日净值折算份额并回传};
+\node[subnode] (s7) at (13.5, -5.05) {\textbf{申购款项入账}\\核对收款并计入托管账户};
+
+
+\node[time] (t_red1) at (-0.75, -7.35) {T 日};
+\node[rednode] (d1) at (1.5, -7.35) {\textbf{提交赎回申请}\\提交拟赎回的基金份额};
+\node[rednode] (d2) at (5.5, -7.35) {\textbf{冻结份额与转发}\\冻结份额，转发赎回指令};
+\node[rednode] (d3) at (9.5, -7.35) {\textbf{接收赎回指令}\\TA系统汇总T日赎回申请};
+
+
+\node[time] (t_red2) at (-0.75, -9.35) {T+1\textasciitilde T+3日};
+\node[rednode] (d7) at (1.5, -9.35) {\textbf{赎回资金到账}\\投资者银行账户收到净额};
+\node[rednode] (d6) at (5.5, -9.35) {\textbf{代发赎回款}\\扣减份额，划付至投资者};
+\node[rednode] (d4) at (9.5, -9.35) {\textbf{赎回金额确认}\\按T日净值计算（扣赎回费）};
+\node[rednode] (d5) at (13.5, -9.35) {\textbf{复核与资金划拨}\\审核指令，从托管户划出};
+
+
+\draw[info] (s1) -- node[edgelabel, above] {申购申请} (s2);
+\draw[fund] ([yshift=-7pt]s1.east) -- node[edgelabel, below] {划转资金} ([yshift=-7pt]s2.west);
+\draw[info] (s2) -- node[edgelabel, above] {申购指令} (s3);
+
+\draw[info] (s3) -- (n1);
+\draw[info] (n1) &lt;-&gt; node[edgelabel, above] {双向核算复核} (n2);
+
+\draw[info] (n1) -- node[edgelabel, right] {依据T日净值} (s4);
+\draw[info] (s4) -- node[edgelabel, above] {确认数据} (s5);
+\draw[info] (s5) -- node[edgelabel, above] {结果反馈} (s6);
+\draw[fund] (s5.south) -- ++(0, -0.55) -| node[edgelabel, pos=0.5, below, fill=laneBg2] {归集申购款划转至基金托管户} (s7.south);
+
+\draw[info] (d1) -- node[edgelabel, above] {赎回申请} (d2);
+\draw[info] (d2) -- node[edgelabel, above] {赎回指令} (d3);
+\draw[info] (d3) -- node[edgelabel, right] {结合T日净值} (d4);
+
+\draw[info] (d4) -- node[edgelabel, above] {划款指令} (d5);
+\draw[fund] (d5.south) -- ++(0, -0.55) -| node[edgelabel, pos=0.5, below, fill=laneBg2] {复核后划拨赎回资金} (d6.south);
+\draw[info] (d4.north) -- ++(0, 0.38) -| node[edgelabel, pos=0.5, above, fill=laneBg2] {赎回确认数据} (d6.north);
+\draw[fund] (d6) -- node[edgelabel, above] {资金划付} (d7);
+
+
+\begin{scope}[on background layer]
+    \foreach \i/\col in {1/laneBg1, 2/laneBg2, 3/laneBg1, 4/laneBg2} {
+        \draw[fill=\col, draw=laneBorder, rounded corners=6pt]
+            ($ (r\i.north west) + (-0.18, 0.18) $) rectangle ($ (r\i.south east) + (0.18, -11.15) $);
+    }
+    \draw[draw=slate!45, dashed, line width=1pt] (-1.35, -6.28) -- (15.5, -6.28);
+\end{scope}
+
+\end{tikzpicture}"><button class="copy-latex-btn" type="button">复制 TikZ</button><pre style="color:#d63384;text-align:left;font-size:13px;">TikZ 编译失败:
+ber-utf8.cfg)) (ctex-scheme-chinese.def (ctex-name-utf8.cfg
+)) (indentfirst.sty) (ctex-c5size.clo) (ctex-fontset-fandol.def)) (ctex.cfg)
+(pgflibraryarrows.meta.code.tex) (tikzlibrarypositioning.code.tex)
+(tikzlibraryfit.code.tex) (tikzlibrarybackgrounds.code.tex)
+(tikzlibrarycalc.code.tex) (tikzlibraryshapes.geometric.code.tex
+(pgflibraryshapes.geometric.code.tex))
+No file fig.aux.
+
+! Package xcolor Error: Undefined color `headerBg'.
+
+See the xcolor package documentation for explanation.
+Type  H &lt;return&gt;  for immediate help.
+ ...                                              
+                                                  
+l.55 ...Bg, anchor=west] (title) at (-0.8, 1.85) {
+                                                  常见开放式基金交易与资金清算流程图};
+No pages of output.
+Transcript written on fig.log.
+===============================================================================
+error: the XeTeX engine had an unrecoverable error
+caused by: halted on potentially-recoverable error as specified
+</pre></div>
+</main>
+<div id="copy-toast"></div>
+<script>
+window.addEventListener('scroll', () => {
+  const scrollTop = window.scrollY;
+  const docHeight = document.documentElement.scrollHeight - window.innerHeight;
+  const progress = docHeight > 0 ? (scrollTop / docHeight) * 100 : 0;
+  document.getElementById('progress-bar').style.width = progress + '%';
+});
+const toggleBtn = document.getElementById('toggle-seg');
+toggleBtn.addEventListener('click', () => {
+  document.body.classList.toggle('seg-enabled');
+  const isEnabled = document.body.classList.contains('seg-enabled');
+  toggleBtn.classList.toggle('active', isEnabled);
+  toggleBtn.innerHTML = isEnabled ? '<span>✦ 分词复制：已开启</span>' : '<span>✧ 分词复制：已关闭</span>';
+});
+let toastTimer = null;
+function showToast(msg) {
+  const toast = document.getElementById('copy-toast');
+  toast.textContent = msg;
+  toast.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.classList.remove('show'), 1800);
+}
+async function copyText(text, msg) {
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast(msg);
+  } catch (e) {
+    const ta = document.createElement('textarea');
+    ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select(); document.execCommand('copy');
+    document.body.removeChild(ta); showToast(msg);
+  }
+}
+document.addEventListener('click', (e) => {
+  const latexBtn = e.target.closest('.copy-latex-btn');
+  if (latexBtn) {
+    const wrapper = latexBtn.closest('.math-block-wrapper, .tikz-block-wrapper');
+    const rawLatex = wrapper ? wrapper.getAttribute('data-latex') : '';
+    if (rawLatex) {
+      copyText(rawLatex, '已复制 LaTeX / TikZ 源码');
+      const old = latexBtn.textContent;
+      latexBtn.classList.add('copied'); latexBtn.textContent = '✓ 已复制';
+      setTimeout(() => { latexBtn.classList.remove('copied'); latexBtn.textContent = old; }, 1600);
+    }
+    return;
+  }
+  const inlineMath = e.target.closest('.math-inline');
+  if (inlineMath) {
+    const raw = inlineMath.getAttribute('data-latex');
+    if (raw) copyText(raw, '已复制行内公式: ' + raw);
+    return;
+  }
+  if (!document.body.classList.contains('seg-enabled')) return;
+  const wordEl = e.target.closest('.seg-word');
+  if (wordEl) {
+    if (window.getSelection().toString().length > 0) return;
+    const word = wordEl.textContent.trim();
+    if (word) copyText(word, '已复制: "' + word + '"');
+  }
+});
+</script>
+</body>
+</html>
