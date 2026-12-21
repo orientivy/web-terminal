@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>基金日终清算：TA系统与FA系统核心数据交互流程图</title>
+    <style>
+        :root {
+            --bg-page: #f1f5f9;
+            --ta-header: #1B365D;
+            --fa-header: #0F5C4C;
+            --time-header: #4A5568;
+        }
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", Roboto, sans-serif;
+            background-color: var(--bg-page);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            min-height: 100vh;
+            padding: 24px 16px;
+            color: #1e293b;
+        }
+        .toolbar {
+            width: 100%;
+            max-width: 1460px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background: #ffffff;
+            padding: 12px 20px;
+            border-radius: 10px;
+            box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+            margin-bottom: 16px;
+            border: 1px solid #e2e8f0;
+        }
+        .toolbar-info {
+            font-size: 13px;
+            color: #64748b;
+        }
+        .toolbar-info strong {
+            color: #0f172a;
+            font-size: 14px;
+        }
+        .btn-group {
+            display: flex;
+            gap: 10px;
+        }
+        button {
+            cursor: pointer;
+            border: 1px solid #cbd5e1;
+            background: #ffffff;
+            color: #334155;
+            padding: 7px 14px;
+            border-radius: 6px;
+            font-size: 13px;
+            font-weight: 500;
+            transition: all 0.15s ease;
+        }
+        button:hover {
+            background: #f8fafc;
+            border-color: #94a3b8;
+        }
+        button.primary {
+            background: var(--ta-header);
+            color: #ffffff;
+            border-color: var(--ta-header);
+        }
+        button.primary:hover {
+            background: #142847;
+        }
+        .canvas-wrapper {
+            width: 100%;
+            max-width: 1460px;
+            background: #ffffff;
+            border-radius: 12px;
+            box-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.08), 0 4px 10px -6px rgba(15, 23, 42, 0.04);
+            border: 1px solid #e2e8f0;
+            overflow-x: auto;
+            padding: 16px;
+        }
+        svg {
+            display: block;
+            margin: 0 auto;
+            max-width: 100%;
+            height: auto;
+        }
+        .code-badge {
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            font-weight: 600;
+        }
+    </style>
+</head>
+<body>
+
+<div class="toolbar">
+    <div class="toolbar-info">
+        <strong>基金日终清算架构图</strong> · 支持缩放与矢量/高清位图导出
+    </div>
+    <div class="btn-group">
+        <button onclick="downloadSVG()">导出 SVG 矢量图</button>
+        <button class="primary" onclick="downloadPNG()">导出高清 PNG 图片</button>
+    </div>
+</div>
+
+<div class="canvas-wrapper">
+    <svg id="flowSvg" xmlns="http://w3.org" viewBox="0 0 1420 1120" width="1420" height="1120">
+        <defs>
+            <!-- 阴影滤镜 -->
+            <filter id="cardShadow" x="-4%" y="-4%" width="108%" height="112%">
+                <feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#0f172a" flood-opacity="0.07"/>
+            </filter>
+
+            <!-- 箭头定义 -->
+            <marker id="arrowBlue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+                <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#1D4ED8"/>
+            </marker>
+            <marker id="arrowOrange" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#D97706"/>
+            </marker>
+            <marker id="arrowPurple" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+                <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#6D28D9"/>
+            </marker>
+        </defs>
+
+        <!-- 纯白背景 -->
+        <rect x="0" y="0" width="1420" height="1120" fill="#ffffff"/>
+
+        <!-- ================= 1. 标题区域 ================= -->
+        <text x="710" y="46" text-anchor="middle" font-size="24" font-weight="700" fill="#1B365D">
+            基金日终清算：TA系统与FA系统核心数据交互流程图
+        </text>
+        <text x="710" y="74" text-anchor="middle" font-size="13" fill="#64748b">
+            基于《开放式基金业务数据交换协议》标准清算时序（T日 15:00 — T+1日 09:00）
+        </text>
+
+        <!-- ================= 2. 泳道表头 ================= -->
+        <!-- 时间轴表头 -->
+        <rect x="215" y="100" width="190" height="44" rx="5" fill="#4A5568"/>
+        <text x="310" y="127" text-anchor="middle" font-size="15" font-weight="700" fill="#ffffff">清算时间轴</text>
+
+        <!-- TA 表头 -->
+        <rect x="425" y="100" width="380" height="44" rx="5" fill="#1B365D"/>
+        <text x="615" y="127" text-anchor="middle" font-size="15" font-weight="700" fill="#ffffff">TA 注册登记系统（份额与投资者明细）</text>
+
+        <!-- FA 表头 -->
+        <rect x="855" y="100" width="380" height="44" rx="5" fill="#0F5C4C"/>
+        <text x="1045" y="127" text-anchor="middle" font-size="15" font-weight="700" fill="#ffffff">FA 估值核算系统（资金与基金总账）</text>
+
+        <!-- ================= 3. 泳道背景框 ================= -->
+        <rect x="215" y="152" width="190" height="940" rx="6" fill="#F7FAFC" stroke="#E2E8F0" stroke-width="1"/>
+        <rect x="425" y="152" width="380" height="940" rx="6" fill="#F0F4F8" stroke="#CBD5E1" stroke-width="1"/>
+        <rect x="855" y="152" width="380" height="940" rx="6" fill="#EFF7F5" stroke="#CBD5E1" stroke-width="1"/>
+
+        <!-- 阶段水平虚线分隔 -->
+        <line x1="215" y1="322" x2="1235" y2="322" stroke="#CBD5E1" stroke-width="1.2" stroke-dasharray="5,5"/>
+        <line x1="215" y1="498" x2="1235" y2="498" stroke="#CBD5E1" stroke-width="1.2" stroke-dasharray="5,5"/>
+        <line x1="215" y1="686" x2="1235" y2="686" stroke="#CBD5E1" stroke-width="1.2" stroke-dasharray="5,5"/>
+        <line x1="215" y1="882" x2="1235" y2="882" stroke="#CBD5E1" stroke-width="1.2" stroke-dasharray="5,5"/>
+
+        <!-- ================= 4. 阶段一：T日 15:00 - 17:00 ================= -->
+        <!-- 时间节点 -->
+        <rect x="230" y="185" width="160" height="84" rx="5" fill="#ffffff" stroke="#94A3B8" stroke-width="1.5" filter="url(#cardShadow)"/>
+        <text x="310" y="210" text-anchor="middle" font-size="13" font-weight="700" fill="#4A5568">阶段一</text>
+        <text x="310" y="230" text-anchor="middle" font-size="13" font-weight="700" fill="#1e293b">T日 15:00 - 17:00</text>
+        <text x="310" y="250" text-anchor="middle" font-size="11.5" fill="#64748b">(闭市数据收集与估值)</text>
+
+        <!-- TA 1A -->
+        <rect x="445" y="175" width="340" height="106" rx="6" fill="#ffffff" stroke="#1B365D" stroke-width="1.6" filter="url(#cardShadow)"/>
+        <text x="462" y="201" font-size="14" font-weight="700" fill="#1B365D">1A. 接收交易申请与合规校验</text>
+        <text x="462" y="226" font-size="12.5" fill="#334155">• 15:00 交易截止，汇总代销/直销申请（<tspan class="code-badge" fill="#1B365D">01</tspan>文件）</text>
+        <text x="462" y="249" font-size="12.5" fill="#334155">• 校验账户状态、巨额赎回限制并锁定申请</text>
+
+        <!-- FA 1B -->
+        <rect x="875" y="175" width="340" height="106" rx="6" fill="#ffffff" stroke="#0F5C4C" stroke-width="1.6" filter="url(#cardShadow)"/>
+        <text x="892" y="201" font-size="14" font-weight="700" fill="#0F5C4C">1B. 资产估值与净值计算</text>
+        <text x="892" y="226" font-size="12.5" fill="#334155">• 接收交易所/中证登收盘行情与成交回报</text>
+        <text x="892" y="249" font-size="12.5" fill="#334155">• 核算资产负债，计算 <tspan font-weight="700" fill="#0F5C4C">T日单位净值 (NAV)</tspan></text>
+
+        <!-- 外部节点：代销/直销机构 -->
+        <rect x="25" y="555" width="150" height="76" rx="6" fill="#F5F3FF" stroke="#6D28D9" stroke-width="1.5" stroke-dasharray="5,4"/>
+        <text x="100" y="588" text-anchor="middle" font-size="13.5" font-weight="700" fill="#5B21B6">代销/直销机构</text>
+        <text x="100" y="610" text-anchor="middle" font-size="11.5" fill="#6D28D9">(银行 / 券商 / 三方)</text>
+
+        <!-- 外部节点：交易所/中证登 -->
+        <rect x="1265" y="190" width="135" height="76" rx="6" fill="#F5F3FF" stroke="#6D28D9" stroke-width="1.5" stroke-dasharray="5,4"/>
+        <text x="1332" y="223" text-anchor="middle" font-size="13" font-weight="700" fill="#5B21B6">交易所 / 中证登</text>
+        <text x="1332" y="245" text-anchor="middle" font-size="11.5" fill="#6D28D9">(收盘行情/成交)</text>
+
+        <!-- ================= 5. 阶段二：T日 17:00 - 19:00 ================= -->
+        <rect x="230" y="362" width="160" height="84" rx="5" fill="#ffffff" stroke="#94A3B8" stroke-width="1.5" filter="url(#cardShadow)"/>
+        <text x="310" y="387" text-anchor="middle" font-size="13" font-weight="700" fill="#4A5568">阶段二</text>
+        <text x="310" y="407" text-anchor="middle" font-size="13" font-weight="700" fill="#1e293b">T日 17:00 - 19:00</text>
+        <text x="310" y="427" text-anchor="middle" font-size="11.5" fill="#64748b">(净值下发与波动校验)</text>
+
+        <!-- TA 2A -->
+        <rect x="445" y="346" width="340" height="122" rx="6" fill="#ffffff" stroke="#1B365D" stroke-width="1.6" filter="url(#cardShadow)"/>
+        <text x="462" y="372" font-size="14" font-weight="700" fill="#1B365D">2A. 接收行情与阈值风控校验</text>
+        <text x="462" y="397" font-size="12.5" fill="#334155">• 导入T日净值基准，比对单日涨跌幅阈值（如5%）</text>
+        <text x="462" y="421" font-size="12" font-weight="600" fill="#B91C1C">• 异常处理：若QDII延迟出净值，TA进入挂起等待</text>
+        <text x="462" y="445" font-size="12" fill="#64748b">• 校验通过后解除挂起，锁定清算基准</text>
+
+        <!-- FA 2B -->
+        <rect x="875" y="346" width="340" height="122" rx="6" fill="#ffffff" stroke="#0F5C4C" stroke-width="1.6" filter="url(#cardShadow)"/>
+        <text x="892" y="372" font-size="14" font-weight="700" fill="#0F5C4C">2B. 生成并发送行情净值文件</text>
+        <text x="892" y="397" font-size="12.5" fill="#334155">• 复核净值无误后，导出标准 <tspan class="code-badge" fill="#0F5C4C">05</tspan> 行情文件</text>
+        <text x="892" y="421" font-size="12.5" fill="#334155">• 包含：基金代码、单位净值、累计净值</text>
+        <text x="892" y="445" font-size="12.5" fill="#334155">• 货币基金万份收益、七日年化及分红除权标志</text>
+
+        <!-- ================= 6. 阶段三：T日 19:00 - 21:00 ================= -->
+        <rect x="230" y="550" width="160" height="84" rx="5" fill="#ffffff" stroke="#94A3B8" stroke-width="1.5" filter="url(#cardShadow)"/>
+        <text x="310" y="575" text-anchor="middle" font-size="13" font-weight="700" fill="#4A5568">阶段三</text>
+        <text x="310" y="595" text-anchor="middle" font-size="13" font-weight="700" fill="#1e293b">T日 19:00 - 21:00</text>
+        <text x="310" y="615" text-anchor="middle" font-size="11.5" fill="#64748b">(TA核心批处理清算)</text>
+
+        <!-- TA 3 -->
+        <rect x="445" y="526" width="340" height="136" rx="6" fill="#ffffff" stroke="#1B365D" stroke-width="1.6" filter="url(#cardShadow)"/>
+        <text x="462" y="552" font-size="14" font-weight="700" fill="#1B365D">3. 未知价法逐笔清算与费用拆分</text>
+        <text x="462" y="577" font-size="12.5" fill="#334155">• <tspan font-weight="700">申购</tspan>：确认份额 = 净申购金额 ÷ T日单位净值</text>
+        <text x="462" y="601" font-size="12.5" fill="#334155">• <tspan font-weight="700">赎回</tspan>：净赎回款 = 赎回份额 × T日净值 − 赎回费</text>
+        <text x="462" y="625" font-size="12.5" fill="#334155">• 拆分归基金资产赎回费、销售服务费及尾随佣金</text>
+        <text x="462" y="647" font-size="12" fill="#64748b">• 自动处理四舍五入产生的精度尾差以保账平</text>
+
+        <!-- ================= 7. 阶段四：T日 21:00 - 23:00 ================= -->
+        <rect x="230" y="742" width="160" height="84" rx="5" fill="#ffffff" stroke="#94A3B8" stroke-width="1.5" filter="url(#cardShadow)"/>
+        <text x="310" y="767" text-anchor="middle" font-size="13" font-weight="700" fill="#4A5568">阶段四</text>
+        <text x="310" y="787" text-anchor="middle" font-size="13" font-weight="700" fill="#1e293b">T日 21:00 - 23:00</text>
+        <text x="310" y="807" text-anchor="middle" font-size="11.5" fill="#64748b">(清算汇总数据回传)</text>
+
+        <!-- TA 4A -->
+        <rect x="445" y="722" width="340" height="126" rx="6" fill="#ffffff" stroke="#1B365D" stroke-width="1.6" filter="url(#cardShadow)"/>
+        <text x="462" y="748" font-size="14" font-weight="700" fill="#1B365D">4A. 生成清算汇总确认数据</text>
+        <text x="462" y="773" font-size="12.5" fill="#334155">• 按销售机构/业务类型汇总（脱敏个人明细）</text>
+        <text x="462" y="797" font-size="12.5" fill="#334155">• 汇总：确认申赎总份额、应收/应付资金总额</text>
+        <text x="462" y="821" font-size="12.5" fill="#334155">• 汇总：归属基金资产赎回费及分红派息数据</text>
+
+        <!-- FA 4B -->
+        <rect x="875" y="722" width="340" height="126" rx="6" fill="#ffffff" stroke="#0F5C4C" stroke-width="1.6" filter="url(#cardShadow)"/>
+        <text x="892" y="748" font-size="14" font-weight="700" fill="#0F5C4C">4B. 接收汇总数据并生成凭证</text>
+        <text x="892" y="773" font-size="12.5" fill="#334155">• 自动生成会计凭证，更新实收资本（总份额）</text>
+        <text x="892" y="797" font-size="12.5" fill="#334155">• 登记应收申购款、应付赎回款及基金损益科目</text>
+        <text x="892" y="821" font-size="12.5" fill="#334155">• 确认计入基金资产的惩罚性赎回费收入</text>
+
+        <!-- ================= 8. 阶段五：T+1日 00:00 - 09:00 ================= -->
+        <rect x="230" y="942" width="160" height="84" rx="5" fill="#ffffff" stroke="#94A3B8" stroke-width="1.5" filter="url(#cardShadow)"/>
+        <text x="310" y="967" text-anchor="middle" font-size="13" font-weight="700" fill="#4A5568">阶段五</text>
+        <text x="310" y="987" text-anchor="middle" font-size="13" font-weight="700" fill="#1e293b">T+1日 00:00 - 09:00</text>
+        <text x="310" y="1007" text-anchor="middle" font-size="11.5" fill="#64748b">(总分核对与对外确认)</text>
+
+        <!-- TA 5A -->
+        <rect x="445" y="920" width="340" height="130" rx="6" fill="#ffffff" stroke="#1B365D" stroke-width="1.6" filter="url(#cardShadow)"/>
+        <text x="462" y="946" font-size="14" font-weight="700" fill="#1B365D">5A. 总分核对与下发确认文件</text>
+        <text x="462" y="971" font-size="12.5" fill="#334155">• 核对：<tspan font-weight="700" fill="#1B365D">TA明细份额之和 ≡ FA总账总份额</tspan></text>
+        <text x="462" y="995" font-size="12.5" fill="#334155">• 向销售机构下发 <tspan class="code-badge" fill="#1B365D">02</tspan> 确认文件，开放份额查询</text>
+        <text x="462" y="1019" font-size="12.5" fill="#334155">• 更新投资者TA账户持仓与分红再投资明细</text>
+
+        <!-- FA 5B -->
+        <rect x="875" y="920" width="340" height="130" rx="6" fill="#ffffff" stroke="#0F5C4C" stroke-width="1.6" filter="url(#cardShadow)"/>
+        <text x="892" y="946" font-size="14" font-weight="700" fill="#0F5C4C">5B. 确认T+1日总账与资金划付</text>
+        <text x="892" y="971" font-size="12.5" fill="#334155">• 回传总份额余额供TA轧账；生成资金交收指令</text>
+        <text x="892" y="995" font-size="12.5" fill="#334155">• 通知托管行办理申购资金入账与赎回款划出</text>
+        <text x="892" y="1019" font-size="12.5" fill="#334155">• 完成T+1日基金期初资产负债表初始化</text>
+
+        <!-- 外部节点：基金托管行 -->
+        <rect x="1265" y="947" width="135" height="76" rx="6" fill="#F5F3FF" stroke="#6D28D9" stroke-width="1.5" stroke-dasharray="5,4"/>
+        <text x="1332" y="980" text-anchor="middle" font-size="13" font-weight="700" fill="#5B21B6">基金托管行</text>
+        <text x="1332" y="1002" text-anchor="middle" font-size="11.5" fill="#6D28D9">(资金清算交收)</text>
+
+        <!-- ================= 9. 核心连线与交互徽章 ================= -->
+        <!-- TA 内部纵向流转 -->
+        <line x1="615" y1="281" x2="615" y2="342" stroke="#1D4ED8" stroke-width="2" marker-end="url(#arrowBlue)"/>
+        <line x1="615" y1="468" x2="615" y2="522" stroke="#1D4ED8" stroke-width="2" marker-end="url(#arrowBlue)"/>
+        <line x1="615" y1="662" x2="615" y2="718" stroke="#1D4ED8" stroke-width="2" marker-end="url(#arrowBlue)"/>
+        <line x1="615" y1="848" x2="615" y2="916" stroke="#1D4ED8" stroke-width="2" marker-end="url(#arrowBlue)"/>
+
+        <!-- FA 内部纵向流转 -->
+        <line x1="1045" y1="281" x2="1045" y2="342" stroke="#1D4ED8" stroke-width="2" marker-end="url(#arrowBlue)"/>
+        <line x1="1045" y1="468" x2="1045" y2="718" stroke="#1D4ED8" stroke-width="2" marker-end="url(#arrowBlue)"/>
+        <rect x="985" y="578" width="120" height="26" rx="4" fill="#EFF7F5" stroke="#99F6E4" stroke-width="1"/>
+        <text x="1045" y="595" text-anchor="middle" font-size="11.5" font-weight="600" fill="#0F5C4C">等待TA批处理结果</text>
+        <line x1="1045" y1="848" x2="1045" y2="916" stroke="#1D4ED8" stroke-width="2" marker-end="url(#arrowBlue)"/>
+
+        <!-- 跨系统交互 ①：FA 2B -> TA 2A -->
+        <line x1="875" y1="407" x2="789" y2="407" stroke="#D97706" stroke-width="2.5" marker-end="url(#arrowOrange)"/>
+        <rect x="752" y="362" width="156" height="38" rx="4" fill="#FFFBEB" stroke="#D97706" stroke-width="1.3"/>
+        <text x="830" y="378" text-anchor="middle" font-size="11" font-weight="700" fill="#B45309">交互①：FA → TA</text>
+        <text x="830" y="393" text-anchor="middle" font-size="10.5" font-weight="600" fill="#D97706">T日净值 / 05行情文件</text>
+
+        <!-- 跨系统交互 ②：TA 4A -> FA 4B -->
+        <line x1="785" y1="785" x2="871" y2="785" stroke="#D97706" stroke-width="2.5" marker-end="url(#arrowOrange)"/>
+        <rect x="750" y="740" width="160" height="38" rx="4" fill="#FFFBEB" stroke="#D97706" stroke-width="1.3"/>
+        <text x="830" y="756" text-anchor="middle" font-size="11" font-weight="700" fill="#B45309">交互②：TA → FA</text>
+        <text x="830" y="771" text-anchor="middle" font-size="10.5" font-weight="600" fill="#D97706">确认份额 / 应收应付汇总</text>
+
+        <!-- 跨系统交互 ③：FA 5B -> TA 5A -->
+        <line x1="875" y1="985" x2="789" y2="985" stroke="#D97706" stroke-width="2.5" marker-end="url(#arrowOrange)"/>
+        <rect x="752" y="940" width="156" height="38" rx="4" fill="#FFFBEB" stroke="#D97706" stroke-width="1.3"/>
+        <text x="830" y="956" text-anchor="middle" font-size="11" font-weight="700" fill="#B45309">交互③：FA → TA</text>
+        <text x="830" y="971" text-anchor="middle" font-size="10.5" font-weight="600" fill="#D97706">总份额余额（总分轧账）</text>
+
+        <!-- 外部交互连线 -->
+        <!-- 代销 -> TA 1A -->
+        <polyline points="100,555 100,228 441,228" fill="none" stroke="#6D28D9" stroke-width="1.6" stroke-dasharray="5,4" marker-end="url(#arrowPurple)"/>
+        <rect x="132" y="205" width="74" height="20" rx="3" fill="#ffffff"/>
+        <text x="169" y="219" text-anchor="middle" font-size="11.5" font-weight="700" fill="#6D28D9">01 申请文件</text>
+
+        <!-- TA 5A -> 代销 -->
+        <polyline points="445,985 100,985 100,635" fill="none" stroke="#6D28D9" stroke-width="1.6" stroke-dasharray="5,4" marker-end="url(#arrowPurple)"/>
+        <rect x="132" y="962" width="74" height="20" rx="3" fill="#ffffff"/>
+        <text x="169" y="976" text-anchor="middle" font-size="11.5" font-weight="700" fill="#6D28D9">02 确认文件</text>
+
+        <!-- 交易所 -> FA 1B -->
+        <line x1="1265" y1="228" x2="1219" y2="228" stroke="#6D28D9" stroke-width="1.6" stroke-dasharray="5,4" marker-end="url(#arrowPurple)"/>
+
+        <!-- FA 5B -> 托管行 -->
+        <line x1="1215" y1="985" x2="1261" y2="985" stroke="#6D28D9" stroke-width="1.6" stroke-dasharray="5,4" marker-end="url(#arrowPurple)"/>
+        <text x="1238" y="976" text-anchor="middle" font-size="11" font-weight="700" fill="#6D28D9">划款</text>
+    </svg>
+</div>
+
+<script>
+function getCleanSvgSource() {
+    const svg = document.getElementById('flowSvg');
+    const ns = ['http:/', 'www.w3.org', '2000', 'svg'].join('/');
+    if (!svg.getAttribute('xmlns')) {
+        svg.setAttribute('xmlns', ns);
+    }
+    return new XMLSerializer().serializeToString(svg);
+}
+
+function downloadSVG() {
+    const source = getCleanSvgSource();
+    const blob = new Blob([source], { type: 'image/svg+xml;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'TA与FA日终清算数据交互流程图.svg';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+}
+
+function downloadPNG() {
+    const source = getCleanSvgSource();
+    const img = new Image();
+    const svgBlob = new Blob([source], { type: 'image/svg+xml;charset=utf-8' });
+    const url = URL.createObjectURL(svgBlob);
+
+    img.onload = function () {
+        const scale = 2;
+        const canvas = document.createElement('canvas');
+        canvas.width = 1420 * scale;
+        canvas.height = 1120 * scale;
+        const ctx = canvas.getContext('2d');
+        ctx.scale(scale, scale);
+        ctx.drawImage(img, 0, 0);
+        URL.revokeObjectURL(url);
+
+        const pngUrl = canvas.toDataURL('image/png');
+        const link = document.createElement('a');
+        link.href = pngUrl;
+        link.download = 'TA与FA日终清算数据交互流程图_高清.png';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+    };
+    img.src = url;
+}
+</script>
+</body>
+</html>

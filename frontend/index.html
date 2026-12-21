@@ -779,11 +779,17 @@
     </div>
 
     <div class="topbar-right">
+      <div class="font-size-controls" style="display: inline-flex; align-items: center; gap: 2px; border: 1px solid var(--border); border-radius: 6px; padding: 2px; background: var(--panel-dark);">
+        <button id="fontDecreaseBtn" class="btn small" title="缩小字体 (Ctrl + - 或 Ctrl + 滚轮向下)" style="padding: 2px 7px;">A-</button>
+        <button id="fontResetBtn" class="btn small" title="恢复默认字号 16px (Ctrl + 0)" style="padding: 2px 6px; min-width: 44px; font-variant-numeric: tabular-nums;">16px</button>
+        <button id="fontIncreaseBtn" class="btn small" title="放大字体 (Ctrl + = 或 Ctrl + 滚轮向上)" style="padding: 2px 7px;">A+</button>
+      </div>
       <button id="editorButton" class="btn small" title="Ctrl+Shift+E">📝 多行编辑</button>
       <button id="predictionButton" class="btn small active">历史预测：开</button>
       <button id="helpButton" class="btn small" title="常用 CMD 命令速查与微软官方文档">📖 Help</button>
-	  <button id="settingsButton" class="btn small">⚙️ 设置</button>
+      <button id="settingsButton" class="btn small">⚙️ 设置</button>
     </div>
+
   </header>
 
   <!-- 中间主工作区：左侧 Xshell 侧边栏 + 拖拽条 + 右侧多屏终端 -->

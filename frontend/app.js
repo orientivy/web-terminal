@@ -4,7 +4,9 @@ const $ = (selector) => document.querySelector(selector);
 
 const workspace = $("#workspace");
 const statusText = $("#statusText");
-
+const DEFAULT_FONT_SIZE = 16;
+const MIN_FONT_SIZE = 10;
+const MAX_FONT_SIZE = 32;
 const state = {
   layout: "single",
   active: 0,
@@ -14,6 +16,7 @@ const state = {
   settings: {
     title: "Web Terminal",
     logo: "",
+	font_size: DEFAULT_FONT_SIZE,
   },
   editingCommandId: null,
   editingGroupId: null,
@@ -585,6 +588,22 @@ function createPane(index) {
   term.loadAddon(fit);
   term.loadAddon(webLinks);
   term.open(terminalElement);
+  wrap.addEventListener(
+    "wheel",
+    (event) => {
+      if (!event.ctrlKey) return;
+      event.preventDefault();
+      event.stopPropagation();
+
+      if (event.deltaY < 0) {
+        setTerminalFontSize(state.settings.font_size + 1);
+      } else if (event.deltaY > 0) {
+        setTerminalFontSize(state.settings.font_size - 1);
+      }
+    },
+    { passive: false }
+  );
+
   fit.fit();
   
   const wsProtocol = location.protocol === "https:" ? "wss:" : "ws:";
@@ -884,6 +903,72 @@ if ($("#predictionButton")) {
     pane.term.focus();
   });
 }
+let saveFontSizeTimer = null;
+
+function persistFontSizeToDb(fontSize) {
+  clearTimeout(saveFontSizeTimer);
+  saveFontSizeTimer = setTimeout(async () => {
+    try {
+      await api("/api/settings", {
+        method: "PUT",
+        body: { font_size: fontSize },
+      });
+    } catch (error) {
+      console.error("保存字号到数据库失败:", error);
+    }
+  }, 300);
+}
+
+function applyFontSizeToPanes(fontSize) {
+  const resetBtn = $("#fontResetBtn");
+  if (resetBtn) {
+    resetBtn.textContent = `${fontSize}px`;
+  }
+
+  for (const pane of state.panes) {
+    if (pane.term.options.fontSize !== fontSize) {
+      pane.term.options.fontSize = fontSize;
+    }
+  }
+
+  fitVisible();
+}
+
+function setTerminalFontSize(nextSize, persist = true) {
+  const clamped = Math.max(MIN_FONT_SIZE, Math.min(MAX_FONT_SIZE, Math.round(nextSize)));
+  if (clamped === state.settings.font_size && $("#fontResetBtn")?.textContent === `${clamped}px`) {
+    return;
+  }
+
+  state.settings.font_size = clamped;
+  applyFontSizeToPanes(clamped);
+  setStatus(`终端字号：${clamped}px`);
+
+  if (persist) {
+    persistFontSizeToDb(clamped);
+  }
+}
+
+if ($("#fontDecreaseBtn")) {
+  $("#fontDecreaseBtn").addEventListener("click", () => {
+    setTerminalFontSize(state.settings.font_size - 1);
+    activePane()?.term.focus();
+  });
+}
+
+if ($("#fontIncreaseBtn")) {
+  $("#fontIncreaseBtn").addEventListener("click", () => {
+    setTerminalFontSize(state.settings.font_size + 1);
+    activePane()?.term.focus();
+  });
+}
+
+if ($("#fontResetBtn")) {
+  $("#fontResetBtn").addEventListener("click", () => {
+    setTerminalFontSize(DEFAULT_FONT_SIZE);
+    activePane()?.term.focus();
+  });
+}
 
 // ----------------------------
 // 6. 品牌设置
@@ -894,7 +979,10 @@ function renderSettings() {
   if ($("#brandTitle")) {
     $("#brandTitle").textContent = state.settings.title;
   }
-
+  const savedSize = Number(state.settings.font_size) || DEFAULT_FONT_SIZE;
+  state.settings.font_size = savedSize;
+  applyFontSizeToPanes(savedSize);
+  
   const logo = $("#brandLogo");
   if (!logo) return;
   logo.replaceChildren();

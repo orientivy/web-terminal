@@ -206,6 +206,19 @@ def init_db():
                 "INSERT OR IGNORE INTO settings(key, value) VALUES (?, ?)",
                 ("logo", ""),
             )
+            db.execute(
+                "INSERT OR IGNORE INTO settings(key, value) VALUES (?, ?)",
+                ("title", "Web Terminal"),
+            )
+            db.execute(
+                "INSERT OR IGNORE INTO settings(key, value) VALUES (?, ?)",
+                ("logo", ""),
+            )
+            db.execute(
+                "INSERT OR IGNORE INTO settings(key, value) VALUES (?, ?)",
+                ("font_size", "16"),
+            )
+
 
 
 init_db()
@@ -271,6 +284,7 @@ class CommandInput(BaseModel):
 class SettingsInput(BaseModel):
     title: str = Field(min_length=1, max_length=100)
     logo: str = Field(default="", max_length=2_000_000)
+    font_size: int | None = Field(default=None, ge=10, le=32)
 
 
 def clean_name(value: str) -> str:
@@ -482,16 +496,35 @@ def get_settings():
             for row in db.execute("SELECT key, value FROM settings")
         }
 
+    try:
+        font_size = max(10, min(32, int(values.get("font_size", 16))))
+    except (TypeError, ValueError):
+        font_size = 16
+
     return {
         "title": values.get("title", "Web Terminal"),
         "logo": values.get("logo", ""),
+        "font_size": font_size,
     }
 
 
 @app.put("/api/settings")
 def save_settings(data: SettingsInput):
-    title = clean_name(data.title)
-    validate_logo(data.logo)
+    updates = []
+
+    if data.title is not None:
+        updates.append(("title", clean_name(data.title)))
+
+    if data.logo is not None:
+        validate_logo(data.logo)
+        updates.append(("logo", data.logo))
+
+    if data.font_size is not None:
+        clamped_size = max(10, min(32, int(data.font_size)))
+        updates.append(("font_size", str(clamped_size)))
+
+    if not updates:
+        return {"ok": True}
 
     with closing(connect_db()) as db, db:
         db.executemany(
@@ -499,13 +532,11 @@ def save_settings(data: SettingsInput):
             INSERT INTO settings(key, value) VALUES (?, ?)
             ON CONFLICT(key) DO UPDATE SET value = excluded.value
             """,
-            [
-                ("title", title),
-                ("logo", data.logo),
-            ],
+            updates,
         )
 
     return {"ok": True}
+
 
 
 # ----------------------------
