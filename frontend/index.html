@@ -946,11 +946,18 @@
     </div>
   </dialog>
     <!-- CMD 常用命令速查与微软官方文档弹窗 -->
-  <dialog id="helpDialog" style="width: min(760px, 94vw);">
-    <div class="dialog-header">
-      <h2>📖 Windows CMD 常用命令速查手册</h2>
-      <button class="btn small" data-close="helpDialog">关闭</button>
-    </div>
+	<dialog id="helpDialog" style="width: min(760px, 94vw);">
+	  <div class="dialog-header">
+		<h2>📖 Windows CMD 常用命令速查手册</h2>
+		<div style="display: flex; align-items: center; gap: 8px;">
+		  <div class="help-font-controls" style="display: inline-flex; align-items: center; gap: 2px; border: 1px solid var(--border); border-radius: 6px; padding: 2px; background: var(--panel-dark);">
+			<button id="helpFontDecreaseBtn" type="button" class="btn small" title="缩小文档字体 (Ctrl + 滚轮向下)" style="padding: 2px 7px;">A-</button>
+			<button id="helpFontResetBtn" type="button" class="btn small" title="恢复默认字号 14px" style="padding: 2px 6px; min-width: 44px; font-variant-numeric: tabular-nums;">14px</button>
+			<button id="helpFontIncreaseBtn" type="button" class="btn small" title="放大文档字体 (Ctrl + 滚轮向上)" style="padding: 2px 7px;">A+</button>
+		  </div>
+		  <button class="btn small" data-close="helpDialog">关闭</button>
+		</div>
+	  </div>
     <div class="dialog-body" style="max-height: 75vh; overflow-y: auto;">
       <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
         <input

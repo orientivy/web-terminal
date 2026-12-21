@@ -2580,13 +2580,52 @@ const HELP_DOCS = {
     ],
   },
 };
+const TERMINAL_FONT_FAMILY = "'JetBrains Mono Local', 'Cascadia Code', 'JetBrains Mono', Consolas, 'Microsoft YaHei', monospace";
+const HELP_DEFAULT_FONT_SIZE = 14;
+const HELP_MIN_FONT_SIZE = 11;
+const HELP_MAX_FONT_SIZE = 28;
+
+function loadHelpFontSize() {
+  const saved = Number(localStorage.getItem("web-terminal-help-font-size"));
+  if (Number.isFinite(saved) && saved >= HELP_MIN_FONT_SIZE && saved <= HELP_MAX_FONT_SIZE) {
+    return saved;
+  }
+  return HELP_DEFAULT_FONT_SIZE;
+}
+
+let helpFontSize = loadHelpFontSize();
+
+function applyHelpFontSize(nextSize) {
+  const clamped = Math.max(HELP_MIN_FONT_SIZE, Math.min(HELP_MAX_FONT_SIZE, Math.round(nextSize)));
+  helpFontSize = clamped;
+  localStorage.setItem("web-terminal-help-font-size", String(clamped));
+
+  const resetBtn = $("#helpFontResetBtn");
+  if (resetBtn) {
+    resetBtn.textContent = `${clamped}px`;
+  }
+
+  const dialog = $("#helpDialog");
+  if (dialog) {
+    dialog.style.fontFamily = TERMINAL_FONT_FAMILY;
+    dialog.style.fontSize = `${clamped}px`;
+  }
+
+  const container = $("#helpCommandList");
+  if (container) {
+    container.style.fontFamily = TERMINAL_FONT_FAMILY;
+    container.style.fontSize = `${clamped}px`;
+  }
+}
 
 let currentHelpTab = "cmd";
-
 function renderHelpCommands(keyword = "") {
   const container = $("#helpCommandList");
   if (!container) return;
   container.replaceChildren();
+
+  // 每次渲染时同步终端字体与当前字号
+  applyHelpFontSize(helpFontSize);
 
   const q = keyword.trim().toLowerCase();
   const isGlobal = $("#helpGlobalSearch") ? $("#helpGlobalSearch").checked && q.length > 0 : false;
@@ -2627,7 +2666,7 @@ function renderHelpCommands(keyword = "") {
 
       const title = document.createElement("div");
       title.style.cssText =
-        "font-weight: 700; font-size: 14px; color: var(--accent-soft, #548af7); margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center;";
+        "font-weight: 700; font-size: 1.05em; color: var(--accent-soft, #548af7); margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center;";
       title.textContent = isGlobal ? `[${doc.label}] ${group.category}` : group.category;
       section.appendChild(title);
 
@@ -2643,19 +2682,17 @@ function renderHelpCommands(keyword = "") {
         topLine.style.cssText = "display: flex; align-items: center; gap: 8px; flex-wrap: wrap;";
 
         const cmdCode = document.createElement("code");
-        cmdCode.style.cssText =
-          "font-family: var(--font-mono); font-weight: 700; color: #e5c07b; background: var(--bg); padding: 2px 7px; border-radius: 4px; border: 1px solid var(--border);";
+        cmdCode.style.cssText = `font-family: ${TERMINAL_FONT_FAMILY}; font-size: 0.95em; font-weight: 700; color: #e5c07b; background: var(--bg); padding: 2px 7px; border-radius: 4px; border: 1px solid var(--border);`;
         cmdCode.textContent = item.cmd;
 
         const descSpan = document.createElement("span");
-        descSpan.style.cssText = "font-size: 13px; color: var(--text);";
+        descSpan.style.cssText = "font-size: 0.95em; color: var(--text); line-height: 1.45;";
         descSpan.textContent = item.desc;
 
         topLine.append(cmdCode, descSpan);
 
         const exLine = document.createElement("div");
-        exLine.style.cssText =
-          "margin-top: 5px; font-family: var(--font-mono); font-size: 12px; color: #6aab73; word-break: break-all;";
+        exLine.style.cssText = `margin-top: 5px; font-family: ${TERMINAL_FONT_FAMILY}; font-size: 0.9em; color: #6aab73; word-break: break-all;`;
         exLine.textContent = `$ ${item.example}`;
 
         left.append(topLine, exLine);
@@ -2699,6 +2736,42 @@ function renderHelpCommands(keyword = "") {
     container.appendChild(empty);
   }
 }
+if ($("#helpFontDecreaseBtn")) {
+  $("#helpFontDecreaseBtn").addEventListener("click", () => {
+    applyHelpFontSize(helpFontSize - 1);
+  });
+}
+
+if ($("#helpFontIncreaseBtn")) {
+  $("#helpFontIncreaseBtn").addEventListener("click", () => {
+    applyHelpFontSize(helpFontSize + 1);
+  });
+}
+
+if ($("#helpFontResetBtn")) {
+  $("#helpFontResetBtn").addEventListener("click", () => {
+    applyHelpFontSize(HELP_DEFAULT_FONT_SIZE);
+  });
+}
+
+if ($("#helpDialog")) {
+  $("#helpDialog").addEventListener(
+    "wheel",
+    (event) => {
+      if (!event.ctrlKey) return;
+      event.preventDefault();
+      event.stopPropagation();
+
+      if (event.deltaY < 0) {
+        applyHelpFontSize(helpFontSize + 1);
+      } else if (event.deltaY > 0) {
+        applyHelpFontSize(helpFontSize - 1);
+      }
+    },
+    { passive: false }
+  );
+}
+
 
 document.querySelectorAll(".help-tab-btn").forEach((btn) => {
   btn.addEventListener("click", () => {

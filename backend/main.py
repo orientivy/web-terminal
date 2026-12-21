@@ -282,10 +282,9 @@ class CommandInput(BaseModel):
 
 
 class SettingsInput(BaseModel):
-    title: str = Field(min_length=1, max_length=100)
-    logo: str = Field(default="", max_length=2_000_000)
+    title: str | None = Field(default=None, min_length=1, max_length=100)
+    logo: str | None = Field(default=None, max_length=2_000_000)
     font_size: int | None = Field(default=None, ge=10, le=32)
-
 
 def clean_name(value: str) -> str:
     value = value.strip()
@@ -506,7 +505,6 @@ def get_settings():
         "logo": values.get("logo", ""),
         "font_size": font_size,
     }
-
 
 @app.put("/api/settings")
 def save_settings(data: SettingsInput):
