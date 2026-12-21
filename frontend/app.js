@@ -7,6 +7,10 @@ const statusText = $("#statusText");
 const DEFAULT_FONT_SIZE = 16;
 const MIN_FONT_SIZE = 10;
 const MAX_FONT_SIZE = 32;
+const TERMINAL_FONT_FAMILY = "'JetBrains Mono Local', 'Cascadia Code', 'JetBrains Mono', Consolas, 'Microsoft YaHei', monospace";
+const HELP_DEFAULT_FONT_SIZE = 14;
+const HELP_MIN_FONT_SIZE = 11;
+const HELP_MAX_FONT_SIZE = 28;
 const state = {
   layout: "single",
   active: 0,
@@ -1871,6 +1875,81 @@ function renderFolderNodes(childrenMap, container, depth, keyword) {
 
 
 
+const SIDEBAR_DEFAULT_FONT_SIZE = 13;
+const SIDEBAR_MIN_FONT_SIZE = 11;
+const SIDEBAR_MAX_FONT_SIZE = 24;
+
+let sidebarFontSize = (() => {
+  const saved = Number(localStorage.getItem("web-terminal-sidebar-font-size"));
+  return Number.isFinite(saved) && saved >= SIDEBAR_MIN_FONT_SIZE && saved <= SIDEBAR_MAX_FONT_SIZE
+    ? saved
+    : SIDEBAR_DEFAULT_FONT_SIZE;
+})();
+
+let sidebarSaveTimer = null;
+let sidebarWheelRaf = null;
+let pendingSidebarDelta = 0;
+
+function applySidebarFontSize(nextSize) {
+  const clamped = Math.max(SIDEBAR_MIN_FONT_SIZE, Math.min(SIDEBAR_MAX_FONT_SIZE, Math.round(nextSize)));
+  sidebarFontSize = clamped;
+
+  if (sidebarTree) {
+    sidebarTree.style.fontFamily = TERMINAL_FONT_FAMILY;
+    sidebarTree.style.setProperty("--sidebar-font-size", `${clamped}px`);
+  }
+  if (sidebarSearchInput) {
+    sidebarSearchInput.style.fontFamily = TERMINAL_FONT_FAMILY;
+    sidebarSearchInput.style.fontSize = `${clamped}px`;
+  }
+
+  clearTimeout(sidebarSaveTimer);
+  sidebarSaveTimer = setTimeout(() => {
+    localStorage.setItem("web-terminal-sidebar-font-size", String(clamped));
+  }, 250);
+} // <--- 注意：函数在这里就已经结束了！
+
+// 下面是独立的一次性事件绑定（绝对不能放进上面的函数里面）
+if ($("#sidebarFontDecreaseBtn")) {
+  $("#sidebarFontDecreaseBtn").addEventListener("click", () => {
+    applySidebarFontSize(sidebarFontSize - 1);
+    setStatus(`侧边栏字号：${sidebarFontSize}px`);
+  });
+}
+
+if ($("#sidebarFontIncreaseBtn")) {
+  $("#sidebarFontIncreaseBtn").addEventListener("click", () => {
+    applySidebarFontSize(sidebarFontSize + 1);
+    setStatus(`侧边栏字号：${sidebarFontSize}px`);
+  });
+}
+
+if (sidebarTree) {
+  sidebarTree.addEventListener(
+    "wheel",
+    (event) => {
+      if (!event.ctrlKey) return;
+      event.preventDefault();
+      event.stopPropagation();
+
+      pendingSidebarDelta += event.deltaY < 0 ? 1 : -1;
+
+      if (!sidebarWheelRaf) {
+        sidebarWheelRaf = requestAnimationFrame(() => {
+          const step = pendingSidebarDelta > 0 ? 1 : -1;
+          pendingSidebarDelta = 0;
+          sidebarWheelRaf = null;
+
+          applySidebarFontSize(sidebarFontSize + step);
+          setStatus(`侧边栏字号：${sidebarFontSize}px`);
+        });
+      }
+    },
+    { passive: false }
+  );
+}
+
+
 function renderSidebarTree() {
   if (!sidebarTree) return;
   sidebarTree.replaceChildren();
@@ -1889,7 +1968,9 @@ function renderSidebarTree() {
 
   const tree = buildFolderTree(keyword);
   renderFolderNodes(tree.children, sidebarTree, 0, keyword);
+  applySidebarFontSize(sidebarFontSize);
 }
+
 
 // 侧边栏空白区域支持接收子文件夹拖出，提升为顶级根文件夹
 if (sidebarTree) {
@@ -2097,12 +2178,56 @@ if (sidebarSearchInput) {
 // 8. 多行编辑器与命令弹窗
 // ----------------------------
 
+const EDITOR_DEFAULT_FONT_SIZE = 15;
+const EDITOR_MIN_FONT_SIZE = 11;
+const EDITOR_MAX_FONT_SIZE = 30;
+
+let editorFontSize = (() => {
+  const saved = Number(localStorage.getItem("web-terminal-editor-font-size"));
+  return Number.isFinite(saved) && saved >= EDITOR_MIN_FONT_SIZE && saved <= EDITOR_MAX_FONT_SIZE
+    ? saved
+    : EDITOR_DEFAULT_FONT_SIZE;
+})();
+
+function applyEditorFontSize(nextSize) {
+  const clamped = Math.max(EDITOR_MIN_FONT_SIZE, Math.min(EDITOR_MAX_FONT_SIZE, Math.round(nextSize)));
+  editorFontSize = clamped;
+  localStorage.setItem("web-terminal-editor-font-size", String(clamped));
+
+  const resetBtn = $("#editorFontResetBtn");
+  if (resetBtn) {
+    resetBtn.textContent = `${clamped}px`;
+  }
+
+  const targets = [$("#lineNumbers"), $("#editorHighlightLayer"), $("#editorText")];
+  for (const el of targets) {
+    if (!el) continue;
+    el.style.fontFamily = TERMINAL_FONT_FAMILY;
+    el.style.fontSize = `${clamped}px`;
+    el.style.lineHeight = "1.5";
+  }
+  updateLineNumbers();
+}
+
+
 function updateLineNumbers() {
   const editorText = $("#editorText");
   const lineNumbers = $("#lineNumbers");
-  if (!editorText || !lineNumbers) return;
-  const count = editorText.value.split("\n").length;
-  lineNumbers.textContent = Array.from({ length: count }, (_, i) => String(i + 1)).join("\n");
+  if (!editorText) return;
+
+  const text = editorText.value;
+  if (lineNumbers) {
+    const count = Math.max(1, text.split("\n").length);
+    lineNumbers.textContent = Array.from({ length: count }, (_, i) => String(i + 1)).join("\n");
+    lineNumbers.scrollTop = editorText.scrollTop;
+  }
+
+  const highlightLayer = ensureHighlightLayer(editorText, "editorHighlightLayer");
+  if (highlightLayer) {
+    highlightLayer.innerHTML = renderCommandCodeHighlight(text);
+    highlightLayer.scrollTop = editorText.scrollTop;
+    highlightLayer.scrollLeft = editorText.scrollLeft;
+  }
 }
 
 function openEditor() {
@@ -2110,12 +2235,54 @@ function openEditor() {
   if (editorGroup) {
     fillGroupSelect(editorGroup, editorGroup.value || null);
   }
-  updateLineNumbers();
   showDialog($("#editorDialog"));
+  applyEditorFontSize(editorFontSize);
+  updateLineNumbers();
   if ($("#editorText")) {
     $("#editorText").focus();
   }
 }
+
+
+if ($("#editorFontDecreaseBtn")) {
+  $("#editorFontDecreaseBtn").addEventListener("click", () => {
+    applyEditorFontSize(editorFontSize - 1);
+    $("#editorText")?.focus();
+  });
+}
+
+if ($("#editorFontIncreaseBtn")) {
+  $("#editorFontIncreaseBtn").addEventListener("click", () => {
+    applyEditorFontSize(editorFontSize + 1);
+    $("#editorText")?.focus();
+  });
+}
+
+if ($("#editorFontResetBtn")) {
+  $("#editorFontResetBtn").addEventListener("click", () => {
+    applyEditorFontSize(EDITOR_DEFAULT_FONT_SIZE);
+    $("#editorText")?.focus();
+  });
+}
+
+if ($("#editorDialog")) {
+  $("#editorDialog").addEventListener(
+    "wheel",
+    (event) => {
+      if (!event.ctrlKey) return;
+      event.preventDefault();
+      event.stopPropagation();
+
+      if (event.deltaY < 0) {
+        applyEditorFontSize(editorFontSize + 1);
+      } else if (event.deltaY > 0) {
+        applyEditorFontSize(editorFontSize - 1);
+      }
+    },
+    { passive: false }
+  );
+}
+
 
 if ($("#editorButton")) {
   $("#editorButton").addEventListener("click", openEditor);
@@ -2123,12 +2290,32 @@ if ($("#editorButton")) {
 
 if ($("#editorText")) {
   $("#editorText").addEventListener("input", updateLineNumbers);
+
   $("#editorText").addEventListener("scroll", () => {
+    const textarea = $("#editorText");
     if ($("#lineNumbers")) {
-      $("#lineNumbers").scrollTop = $("#editorText").scrollTop;
+      $("#lineNumbers").scrollTop = textarea.scrollTop;
+    }
+    const layer = document.getElementById("editorHighlightLayer");
+    if (layer) {
+      layer.scrollTop = textarea.scrollTop;
+      layer.scrollLeft = textarea.scrollLeft;
+    }
+  });
+
+  $("#editorText").addEventListener("keydown", (event) => {
+    if (event.key === "Tab") {
+      event.preventDefault();
+      const textarea = event.target;
+      const start = textarea.selectionStart;
+      const end = textarea.selectionEnd;
+      textarea.value = textarea.value.slice(0, start) + "    " + textarea.value.slice(end);
+      textarea.selectionStart = textarea.selectionEnd = start + 4;
+      updateLineNumbers();
     }
   });
 }
+
 
 if ($("#sendEditorButton")) {
   $("#sendEditorButton").addEventListener("click", () => {
@@ -2174,6 +2361,184 @@ if ($("#saveEditorCommandButton")) {
 }
 
 
+function escapeHtmlForEditor(str) {
+  return str
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+const HL_INLINE_STYLES = {
+  comment: "color:#7a7e85;font-style:italic;",
+  url: "color:#56a8f5;text-decoration:underline;",
+  path: "color:#2aacb8;",
+  str: "color:#6aab73;",
+  err: "color:#f75464;font-weight:700;",
+  warn: "color:#e5c07b;font-weight:700;",
+  ok: "color:#85c46c;font-weight:700;",
+  kw: "color:#c77dbb;font-weight:600;",
+  flag: "color:#70aeff;",
+  num: "color:#42c3d4;",
+};
+
+function renderCommandCodeHighlight(rawText) {
+  if (!rawText) return "";
+
+  const EDITOR_HIGHLIGHT_REGEX = new RegExp(
+    [
+      "(?<comment>(?:^|\\n)\\s*(?:#|::|REM\\b)[^\\r\\n]*)",
+      "(?<url>https?:\\/\\/[^\\s\"'<>\\x00-\\x1f]+)",
+      "(?<ip>\\b(?:\\d{1,3}\\.){3}\\d{1,3}(?::\\d{1,5})?\\b)",
+      "(?<path>(?:[a-zA-Z]:\\\\|\\.{1,2}\\\\)[^\\s\"'<>|:*?\\x00-\\x1f]+|\\b[\\w.-]+\\.(?:py|js|html|css|json|sql|db|txt|log|md|sh|bat|ps1|exe|yml|yaml|toml|ini)\\b)",
+      "(?<str>\"[^\"\\r\\n\\x00-\\x1f]*\"|'[^'\\r\\n\\x00-\\x1f]*')",
+      "(?<err>\\b(?:ERROR|FATAL|CRITICAL|EXCEPTION|FAILED|FAILURE|DENIED|REFUSED|TIMEOUT|UNREACHABLE|Traceback|Error|False|None|null|404|500|502|503)\\b)",
+      "(?<warn>\\b(?:WARN|WARNING|DEPRECATED|CAUTION|RETRY|SKIPPED|INVALID|Warning|301|302|304)\\b)",
+      "(?<ok>\\b(?:SUCCESS|SUCCEEDED|OK|PASSED|CONNECTED|ACTIVE|RUNNING|READY|DONE|True|200|201)\\b)",
+      "(?<kw>\\b(?:python|pythonw|pip|git|npm|npx|node|uvicorn|fastapi|docker|kubectl|cd|dir|ls|mkdir|rmdir|del|copy|xcopy|move|type|echo|cls|ping|ipconfig|netstat|tracert|nslookup|curl|tasklist|taskkill|systeminfo|where|findstr|set|help|INFO|DEBUG|NOTICE|STARTING|LISTENING|GET|POST|PUT|DELETE)\\b)",
+      "(?<flag>(?<=\\s|^)--?[a-zA-Z0-9_-]+)",
+      "(?<num>\\b\\d+(?:\\.\\d+)*(?:ms|s|KB|MB|GB|B|%)?\\b)",
+    ].join("|"),
+    "g"
+  );
+
+  let result = "";
+  let lastIndex = 0;
+
+  for (const match of rawText.matchAll(EDITOR_HIGHLIGHT_REGEX)) {
+    const start = match.index;
+    const token = match[0];
+    const groups = match.groups || {};
+
+    if (start > lastIndex) {
+      result += escapeHtmlForEditor(rawText.slice(lastIndex, start));
+    }
+
+    let style = "";
+    if (groups.comment) style = HL_INLINE_STYLES.comment;
+    else if (groups.url || groups.ip) style = HL_INLINE_STYLES.url;
+    else if (groups.path) style = HL_INLINE_STYLES.path;
+    else if (groups.str) style = HL_INLINE_STYLES.str;
+    else if (groups.err) style = HL_INLINE_STYLES.err;
+    else if (groups.warn) style = HL_INLINE_STYLES.warn;
+    else if (groups.ok) style = HL_INLINE_STYLES.ok;
+    else if (groups.kw) style = HL_INLINE_STYLES.kw;
+    else if (groups.flag) style = HL_INLINE_STYLES.flag;
+    else if (groups.num) style = HL_INLINE_STYLES.num;
+
+    const safeToken = escapeHtmlForEditor(token);
+    result += style ? `<span style="${style}">${safeToken}</span>` : safeToken;
+    lastIndex = start + token.length;
+  }
+
+  if (lastIndex < rawText.length) {
+    result += escapeHtmlForEditor(rawText.slice(lastIndex));
+  }
+
+  if (rawText.endsWith("\n")) {
+    result += "\u200b";
+  }
+
+  return result;
+}
+
+// 自动为任意 textarea 挂载底层高亮层，不依赖 HTML 预先写好标签
+function ensureHighlightLayer(textarea, layerId) {
+  if (!textarea) return null;
+  let layer = document.getElementById(layerId);
+
+  if (!layer) {
+    const parent = textarea.parentElement;
+    if (!parent) return null;
+    if (getComputedStyle(parent).position === "static") {
+      parent.style.position = "relative";
+    }
+    layer = document.createElement("pre");
+    layer.id = layerId;
+    layer.setAttribute("aria-hidden", "true");
+    parent.insertBefore(layer, textarea);
+  }
+
+  const cs = getComputedStyle(textarea);
+  layer.style.cssText = `
+    position: absolute !important;
+    inset: 0 !important;
+    margin: 0 !important;
+    padding: ${cs.padding} !important;
+    border: ${cs.borderWidth} solid transparent !important;
+    font-family: ${cs.fontFamily} !important;
+    font-size: ${cs.fontSize} !important;
+    line-height: ${cs.lineHeight} !important;
+    letter-spacing: ${cs.letterSpacing} !important;
+    tab-size: 4 !important;
+    white-space: pre !important;
+    overflow: hidden !important;
+    pointer-events: none !important;
+    color: #bcbec4 !important;
+    background: transparent !important;
+    box-sizing: border-box !important;
+    z-index: 1 !important;
+    display: block !important;
+    visibility: visible !important;
+    opacity: 1 !important;
+  `;
+
+  textarea.style.setProperty("position", "absolute", "important");
+  textarea.style.setProperty("background", "transparent", "important");
+  textarea.style.setProperty("background-color", "transparent", "important");
+  textarea.style.setProperty("z-index", "2", "important");
+  textarea.style.setProperty("caret-color", "#ffffff", "important");
+  textarea.style.setProperty("color", "transparent", "important");
+  textarea.style.setProperty("-webkit-text-fill-color", "transparent", "important");
+
+  return layer;
+}
+
+function updateCommandEditorView() {
+  const textarea = $("#commandContent");
+  const lineNumbers = $("#commandLineNumbers");
+  if (!textarea) return;
+
+  const text = textarea.value;
+  if (lineNumbers) {
+    const count = Math.max(1, text.split("\n").length);
+    lineNumbers.textContent = Array.from({ length: count }, (_, i) => String(i + 1)).join("\n");
+    lineNumbers.scrollTop = textarea.scrollTop;
+  }
+
+  const highlightLayer = ensureHighlightLayer(textarea, "commandHighlightLayer");
+  if (highlightLayer) {
+    highlightLayer.innerHTML = renderCommandCodeHighlight(text);
+    highlightLayer.scrollTop = textarea.scrollTop;
+    highlightLayer.scrollLeft = textarea.scrollLeft;
+  }
+}
+
+if ($("#commandContent")) {
+  $("#commandContent").addEventListener("input", updateCommandEditorView);
+
+  $("#commandContent").addEventListener("scroll", () => {
+    const textarea = $("#commandContent");
+    if ($("#commandLineNumbers")) {
+      $("#commandLineNumbers").scrollTop = textarea.scrollTop;
+    }
+    if ($("#commandHighlightLayer")) {
+      $("#commandHighlightLayer").scrollTop = textarea.scrollTop;
+      $("#commandHighlightLayer").scrollLeft = textarea.scrollLeft;
+    }
+  });
+
+  // 支持在命令编辑框内按 Tab 插入 4 个空格，而不是跳出输入框焦点
+  $("#commandContent").addEventListener("keydown", (event) => {
+    if (event.key === "Tab") {
+      event.preventDefault();
+      const textarea = event.target;
+      const start = textarea.selectionStart;
+      const end = textarea.selectionEnd;
+      textarea.value = textarea.value.slice(0, start) + "    " + textarea.value.slice(end);
+      textarea.selectionStart = textarea.selectionEnd = start + 4;
+      updateCommandEditorView();
+    }
+  });
+}
 
 
 function openCommandDialog(command = null) {
@@ -2191,8 +2556,10 @@ function openCommandDialog(command = null) {
   $("#commandAutoEnter").checked = command ? Boolean(command.auto_enter) : true;
 
   showDialog($("#commandDialog"));
+  updateCommandEditorView();
   $("#commandName").focus();
 }
+
 
 if ($("#manageButton")) {
   $("#manageButton").addEventListener("click", () => {
@@ -2580,10 +2947,7 @@ const HELP_DOCS = {
     ],
   },
 };
-const TERMINAL_FONT_FAMILY = "'JetBrains Mono Local', 'Cascadia Code', 'JetBrains Mono', Consolas, 'Microsoft YaHei', monospace";
-const HELP_DEFAULT_FONT_SIZE = 14;
-const HELP_MIN_FONT_SIZE = 11;
-const HELP_MAX_FONT_SIZE = 28;
+
 
 function loadHelpFontSize() {
   const saved = Number(localStorage.getItem("web-terminal-help-font-size"));

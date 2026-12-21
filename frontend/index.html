@@ -756,6 +756,227 @@
     .tree-cmd.drag-over-after {
       box-shadow: 0 2px 0 0 var(--accent);
     }
+	/* 让侧边栏所有子元素直接通过 CSS 变量继承字号，无需 JS 遍历 DOM */
+	#sidebarTree {
+	  --sidebar-font-size: 13px;
+	  font-size: var(--sidebar-font-size);
+	}
+
+	#sidebarTree .tree-group-header {
+	  font-size: 1em !important;
+	  transition: background-color 0.12s ease !important;
+	}
+
+	#sidebarTree .tree-cmd-name {
+	  font-size: 0.98em !important;
+	}
+
+	#sidebarTree .tree-cmd-preview {
+	  font-size: 0.88em !important;
+	}
+
+	#sidebarTree .tree-cmd {
+	  transition: background-color 0.12s ease !important;
+	}
+	/* 侧边栏所有子层级统一通过 CSS 变量按比例缩放 */
+	#sidebarTree {
+	  --sidebar-font-size: 13px;
+	  font-size: var(--sidebar-font-size) !important;
+	}
+
+	#sidebarTree .tree-group-header,
+	#sidebarTree .tree-group-name,
+	#sidebarTree .tree-arrow {
+	  font-size: 1em !important;
+	}
+
+	#sidebarTree .tree-group-count {
+	  font-size: 0.85em !important;
+	}
+
+	#sidebarTree .tree-cmd-name {
+	  font-size: 0.96em !important;
+	  font-family: inherit !important;
+	}
+
+	#sidebarTree .tree-cmd-preview {
+	  font-size: 0.86em !important;
+	  font-family: inherit !important;
+	}
+	/* 强制侧边栏内所有层级（顶级文件夹、子文件夹、快捷命令标题、命令预览）同步缩放 */
+	#sidebarTree,
+	.xshell-sidebar #sidebarTree {
+	  --sidebar-font-size: 13px;
+	  font-size: var(--sidebar-font-size) !important;
+	}
+
+	#sidebarTree .tree-group-header,
+	#sidebarTree .tree-group-name,
+	#sidebarTree .tree-arrow,
+	#sidebarTree .tree-cmd,
+	#sidebarTree .tree-cmd-info,
+	#sidebarTree .tree-cmd-name {
+	  font-size: 1em !important;
+	  font-family: inherit !important;
+	  line-height: 1.4 !important;
+	}
+
+	#sidebarTree .tree-group-count {
+	  font-size: 0.85em !important;
+	}
+
+	#sidebarTree .tree-cmd-preview {
+	  font-size: 0.88em !important;
+	  font-family: inherit !important;
+	  line-height: 1.35 !important;
+	}
+	/* 编辑快捷命令：行号 + 实时代码高亮容器 */
+	.cmd-code-editor {
+	  position: relative;
+	  display: flex;
+	  height: 190px;
+	  min-height: 120px;
+	  max-height: 55vh;
+	  resize: vertical;
+	  overflow: hidden;
+	  border: 1px solid var(--border);
+	  border-radius: 6px;
+	  background: #1e1f22;
+	}
+
+	.cmd-code-editor:focus-within {
+	  border-color: var(--accent, #3574f0);
+	}
+
+	#commandLineNumbers {
+	  margin: 0;
+	  padding: 10px 8px 10px 10px;
+	  min-width: 38px;
+	  text-align: right;
+	  user-select: none;
+	  overflow: hidden;
+	  color: #5a5d63;
+	  background: #232529;
+	  border-right: 1px solid var(--border);
+	  font-family: 'Cascadia Code', 'JetBrains Mono', Consolas, 'Microsoft YaHei', monospace;
+	  font-size: 14px;
+	  line-height: 1.5;
+	  flex-shrink: 0;
+	}
+
+	.cmd-code-stage {
+	  position: relative;
+	  flex: 1;
+	  min-width: 0;
+	  height: 100%;
+	  overflow: hidden;
+	}
+
+	#commandHighlightLayer,
+	#commandContent {
+	  position: absolute;
+	  inset: 0;
+	  margin: 0;
+	  padding: 10px 12px;
+	  border: none;
+	  outline: none;
+	  width: 100%;
+	  height: 100%;
+	  box-sizing: border-box;
+	  font-family: 'Cascadia Code', 'JetBrains Mono', Consolas, 'Microsoft YaHei', monospace;
+	  font-size: 14px;
+	  line-height: 1.5;
+	  letter-spacing: 0;
+	  tab-size: 4;
+	  white-space: pre;
+	  overflow: auto;
+	}
+
+	/* 底层着色预览层 */
+	#commandHighlightLayer {
+	  pointer-events: none;
+	  color: #bcbec4;
+	  background: transparent;
+	  z-index: 1;
+	}
+
+	/* 顶层透明输入层（保留白色光标与选区背景） */
+	#commandContent {
+	  color: transparent !important;
+	  caret-color: #ced0d6;
+	  background: transparent !important;
+	  resize: none !important;
+	  z-index: 2;
+	}
+
+	#commandContent::selection {
+	  background: rgba(33, 66, 131, 0.65);
+	}
+
+	/* Darcula 语法高亮配色 */
+	.hl-url { color: #56a8f5; text-decoration: underline; }
+	.hl-path { color: #2aacb8; }
+	.hl-str { color: #6aab73; }
+	.hl-err { color: #f75464; font-weight: 700; }
+	.hl-warn { color: #e5c07b; font-weight: 700; }
+	.hl-ok { color: #85c46c; font-weight: 700; }
+	.hl-kw { color: #c77dbb; font-weight: 600; }
+	.hl-flag { color: #70aeff; }
+	.hl-num { color: #42c3d4; }
+	.hl-comment { color: #7a7e85; font-style: italic; }
+	/* 确保输入层完全透明，底层高亮层可见且在背景之上 */
+	.cmd-code-stage,
+	.editor-code-stage {
+	  position: relative;
+	  flex: 1;
+	  min-width: 0;
+	  height: 100%;
+	  overflow: hidden;
+	  background: #1e1f22 !important;
+	}
+
+	#commandHighlightLayer,
+	#editorHighlightLayer {
+	  position: absolute !important;
+	  inset: 0 !important;
+	  margin: 0 !important;
+	  padding: 10px 12px !important;
+	  border: none !important;
+	  background: transparent !important;
+	  color: #bcbec4 !important;
+	  pointer-events: none !important;
+	  z-index: 1 !important;
+	  white-space: pre !important;
+	  overflow: auto !important;
+	  box-sizing: border-box !important;
+	}
+	/* 默认保持正常可见文字，绝不出现一片黑看不见的情况 */
+	#commandContent,
+	#editorText {
+	  position: absolute !important;
+	  inset: 0 !important;
+	  margin: 0 !important;
+	  padding: 10px 12px !important;
+	  border: none !important;
+	  outline: none !important;
+	  width: 100% !important;
+	  height: 100% !important;
+	  background: transparent !important;
+	  color: #bcbec4 !important;
+	  caret-color: #ffffff !important;
+	  resize: none !important;
+	  z-index: 2 !important;
+	  white-space: pre !important;
+	  overflow: auto !important;
+	  box-sizing: border-box !important;
+	}
+
+	/* 只有当 JS 成功把高亮代码渲染进底层 <pre> 后，才把输入层文字变为透明 */
+	#commandContent.hl-ready,
+	#editorText.hl-ready {
+	  color: transparent !important;
+	  -webkit-text-fill-color: transparent !important;
+	}
 
 
   </style>
@@ -802,6 +1023,10 @@
             <button id="sidebarAddGroupBtn" class="icon-btn" title="新建分组">📁+</button>
             <button id="sidebarAddCmdBtn" class="icon-btn" title="新建快捷命令">⚡+</button>
             <button id="sidebarCollapseAllBtn" class="icon-btn" title="全部展开/折叠">↕️</button>
+			<!-- 放在 #sidebarCollapseAllBtn 旁边 -->
+			<button id="sidebarFontDecreaseBtn" type="button" class="btn small" title="缩小侧边栏字体 (Ctrl + 滚轮向下)" style="padding: 2px 6px;">A-</button>
+			<button id="sidebarFontIncreaseBtn" type="button" class="btn small" title="放大侧边栏字体 (Ctrl + 滚轮向上)" style="padding: 2px 6px;">A+</button>
+
           </div>
         </div>
         <input
@@ -855,12 +1080,18 @@
       <button id="saveSettingsButton" class="btn primary">保存</button>
     </div>
   </dialog>
-
   <!-- 多行命令编辑器弹窗 -->
   <dialog id="editorDialog" style="width: min(680px, 94vw);">
     <div class="dialog-header">
       <h2>多行命令编辑器</h2>
-      <button class="btn small" data-close="editorDialog">关闭</button>
+      <div style="display: flex; align-items: center; gap: 8px; flex-shrink: 0;">
+        <div class="editor-font-controls" style="display: inline-flex; align-items: center; gap: 2px; border: 1px solid var(--border); border-radius: 6px; padding: 2px; background: var(--panel-dark);">
+          <button id="editorFontDecreaseBtn" type="button" class="btn small" title="缩小编辑器字体 (Ctrl + 滚轮向下)" style="padding: 2px 7px;">A-</button>
+          <button id="editorFontResetBtn" type="button" class="btn small" title="恢复默认字号 15px" style="padding: 2px 6px; min-width: 44px; font-variant-numeric: tabular-nums;">15px</button>
+          <button id="editorFontIncreaseBtn" type="button" class="btn small" title="放大编辑器字体 (Ctrl + 滚轮向上)" style="padding: 2px 7px;">A+</button>
+        </div>
+        <button class="btn small" data-close="editorDialog">关闭</button>
+      </div>
     </div>
     <div class="dialog-body">
       <p class="hint">目标是当前激活终端；多行脚本将按顺序发送到终端。</p>
@@ -879,6 +1110,7 @@
     </div>
   </dialog>
 
+
   <!-- 新建/编辑快捷命令弹窗 -->
   <dialog id="commandDialog">
     <div class="dialog-header">
@@ -894,10 +1126,17 @@
         <span>名称</span>
         <input id="commandName" type="text" maxlength="60" placeholder="例如：查看系统端口" />
       </label>
-      <label class="field">
+      <div class="field">
         <span>命令内容</span>
-        <textarea id="commandContent" rows="5" spellcheck="false" placeholder="输入单行或多行指令"></textarea>
-      </label>
+        <div class="cmd-code-editor">
+          <pre id="commandLineNumbers">1</pre>
+          <div class="cmd-code-stage">
+            <pre id="commandHighlightLayer" aria-hidden="true"></pre>
+            <textarea id="commandContent" spellcheck="false" placeholder="在此输入单行或多行命令..."></textarea>
+          </div>
+        </div>
+      </div>
+
       <label style="display: flex; align-items: center; gap: 8px; cursor: pointer !important;">
         <input id="commandAutoEnter" type="checkbox" checked />
         <span>点击后自动回车执行</span>
