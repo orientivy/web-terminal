@@ -1,0 +1,1184 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DeepSeek 本地对话</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Microsoft YaHei", sans-serif; background: #f8fafc; color: #1e293b; height: 100vh; display: flex; overflow: hidden; }
+aside { width: 260px; background: #f1f5f9; border-right: 1px solid #e2e8f0; display: flex; flex-direction: column; padding: 14px; transition: width 0.2s; }
+.new-chat-btn { background: #2563eb; color: #fff; border: none; border-radius: 10px; padding: 10px 14px; font-size: 14px; font-weight: 600; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px; margin-bottom: 14px; }
+.new-chat-btn:hover { background: #1d4ed8; }
+.session-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+.session-item { padding: 9px 12px; border-radius: 8px; font-size: 13px; cursor: pointer; display: flex; justify-content: space-between; align-items: center; color: #334155; }
+.session-item:hover { background: #e2e8f0; }
+.session-item.active { background: #dbeafe; color: #1d4ed8; font-weight: 600; }
+.session-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+.del-btn { background: none; border: none; color: #94a3b8; cursor: pointer; font-size: 14px; padding: 2px 5px; border-radius: 4px; }
+.del-btn:hover { color: #dc2626; background: #fee2e2; }
+.workspace { flex: 1; display: flex; flex-direction: column; min-width: 0; background: #fff; }
+header { border-bottom: 1px solid #e2e8f0; padding: 12px 20px; display: flex; align-items: center; justify-content: space-between; }
+.header-left { display: flex; align-items: center; gap: 10px; }
+.logo { font-size: 18px; font-weight: 700; color: #2563eb; }
+select { font-size: 13px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; padding: 5px 10px; outline: none; }
+.header-actions { display: flex; gap: 8px; }
+.action-btn { font-size: 13px; color: #475569; background: #f8fafc; border: 1px solid #cbd5e1; padding: 6px 12px; border-radius: 8px; cursor: pointer; }
+.action-btn:hover { background: #e2e8f0; color: #0f172a; }
+main { flex: 1; overflow-y: auto; padding: 24px; max-width: 880px; width: 100%; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; }
+.msg-row { display: flex; flex-direction: column; width: 100%; }
+.msg-row.user { align-items: flex-end; }
+.msg-row.assistant { align-items: flex-start; }
+.bubble { max-width: 85%; padding: 12px 16px; border-radius: 14px; line-height: 1.65; font-size: 15px; word-break: break-word; }
+.msg-row.user .bubble { background: #2563eb; color: #fff; border-top-right-radius: 4px; white-space: pre-wrap; }
+.msg-row.assistant .bubble { background: #f8fafc; color: #1e293b; border: 1px solid #e2e8f0; border-top-left-radius: 4px; }
+.msg-toolbar { margin-top: 6px; display: flex; gap: 6px; }
+.copy-icon-btn {
+    position: relative;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    border: none;
+    background: transparent;
+    color: #5f6368;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background-color 0.2s, color 0.2s;
+}
+.copy-icon-btn:hover {
+    background-color: #e8eaed;
+    color: #202124;
+}
+.copy-icon-btn::before {
+    content: attr(data-tooltip);
+    position: absolute;
+    bottom: calc(100% + 6px);
+    left: 50%;
+    transform: translateX(-50%);
+    background-color: #202124;
+    color: #ffffff;
+    font-size: 12px;
+    font-weight: 500;
+    padding: 4px 8px;
+    border-radius: 6px;
+    white-space: nowrap;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.15s ease;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);
+    z-index: 10;
+}
+.copy-icon-btn:hover::before {
+    opacity: 1;
+}
+/* Markdown 与代码块样式 */
+.md p { margin-bottom: 8px; }
+.md p:last-child { margin-bottom: 0; }
+.md strong { font-weight: 700; }
+.md ul, .md ol { margin: 6px 0 10px 22px; }
+.md li { margin-bottom: 4px; }
+.md h1, .md h2, .md h3 { margin: 12px 0 6px; font-weight: 700; }
+.md code { background: #e2e8f0; color: #be123c; padding: 2px 5px; border-radius: 4px; font-family: Consolas, monospace; font-size: 0.9em; }
+.code-wrap { margin: 10px 0; border-radius: 8px; overflow: hidden; background: #0f172a; border: 1px solid #334155; }
+.code-header { background: #1e293b; color: #cbd5e1; padding: 6px 12px; font-size: 12px; display: flex; justify-content: space-between; align-items: center; }
+.copy-code-btn { background: #334155; color: #f8fafc; border: none; border-radius: 4px; padding: 3px 8px; font-size: 12px; cursor: pointer; }
+.copy-code-btn:hover { background: #475569; }
+.code-wrap pre { padding: 12px 14px; overflow-x: auto; color: #f8fafc; font-family: Consolas, monospace; font-size: 13.5px; line-height: 1.5; margin: 0; }
+.code-wrap pre code { background: transparent; color: inherit; padding: 0; }
+footer { border-top: 1px solid #e2e8f0; padding: 14px 20px; background: #fff; }
+.input-box { max-width: 880px; margin: 0 auto; display: flex; gap: 10px; align-items: flex-end; }
+textarea {
+    flex: 1;
+    resize: none;
+    overflow-y: hidden; /* 👈 新增：单行时彻底隐藏右侧滑动条 */
+    border: 1px solid #cbd5e1;
+    border-radius: 12px;
+    padding: 10px 14px;
+    font-size: 15px;
+    font-family: inherit;
+    line-height: 22px;
+    min-height: 44px;
+    max-height: 150px;
+    outline: none;
+}
+textarea:focus { border-color: #2563eb; }
+.send-btn { background: #2563eb; color: #fff; border: none; border-radius: 12px; padding: 0 22px; font-size: 14px; font-weight: 600; cursor: pointer; height: 44px; }
+.send-btn:disabled { background: #94a3b8; cursor: not-allowed; }
+/* 可点击复制的单词样式 */
+.word-token {
+    cursor: pointer;
+    border-radius: 4px;
+    padding: 0 2px;
+    transition: background-color 0.15s, color 0.15s;
+}
+.word-token:hover {
+    background-color: #dbeafe;
+    color: #1d4ed8;
+    text-decoration: underline;
+    text-decoration-style: dotted;
+}
+/* 全局复制成功小气泡 */
+#wordToast {
+    position: fixed;
+    background: #202124;
+    color: #ffffff;
+    font-size: 12px;
+    font-weight: 500;
+    padding: 4px 10px;
+    border-radius: 6px;
+    pointer-events: none;
+    opacity: 0;
+    transform: translate(-50%, -100%);
+    transition: opacity 0.15s ease;
+    z-index: 9999;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+}
+#particleCanvas {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100vw;
+    height: 100vh;
+    pointer-events: none;
+    z-index: 0;
+}
+/* 通用鼠标悬停展开下拉菜单 */
+.hover-dropdown {
+    position: relative;
+    display: inline-block;
+}
+.dropdown-trigger {
+    font-size: 13px;
+    color: #1e293b;
+    background: #f8fafc;
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+    padding: 6px 12px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    user-select: none;
+    transition: border-color 0.2s, background-color 0.2s;
+}
+.hover-dropdown:hover .dropdown-trigger {
+    border-color: #2563eb;
+    background: #ffffff;
+}
+.dropdown-arrow {
+    font-size: 11px;
+    color: #64748b;
+    transition: transform 0.2s ease;
+}
+.hover-dropdown:hover .dropdown-arrow {
+    transform: rotate(180deg);
+}
+/* 菜单列表（含透明桥接区，防止鼠标从按钮移向菜单时断触收起） */
+.dropdown-menu {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    margin-top: 6px;
+    min-width: 175px;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.1);
+    padding: 4px;
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(-4px);
+    transition: opacity 0.18s ease, transform 0.18s ease, visibility 0.18s;
+    z-index: 100;
+}
+.dropdown-menu::before {
+    content: "";
+    position: absolute;
+    top: -8px;
+    left: 0;
+    right: 0;
+    height: 8px;
+}
+.hover-dropdown:hover .dropdown-menu {
+    opacity: 1;
+    visibility: visible;
+    transform: translateY(0);
+}
+.dropdown-item {
+    padding: 8px 12px;
+    font-size: 13px;
+    color: #334155;
+    border-radius: 7px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    transition: background-color 0.15s, color 0.15s;
+}
+.dropdown-item:hover {
+    background: #eff6ff;
+    color: #2563eb;
+}
+.dropdown-item.active {
+    background: #dbeafe;
+    color: #1d4ed8;
+    font-weight: 600;
+}
+/* 输入框左侧粘贴按钮 */
+.paste-btn {
+    position: relative;
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+    border: 1px solid #cbd5e1;
+    background: #f8fafc;
+    color: #475569;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: all 0.2s;
+}
+.paste-btn:hover {
+    background: #eff6ff;
+    border-color: #2563eb;
+    color: #2563eb;
+}
+.paste-btn::before {
+    content: attr(data-tooltip);
+    position: absolute;
+    bottom: calc(100% + 6px);
+    left: 50%;
+    transform: translateX(-50%);
+    background: #202124;
+    color: #ffffff;
+    font-size: 12px;
+    font-weight: 500;
+    padding: 4px 8px;
+    border-radius: 6px;
+    white-space: nowrap;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.15s ease;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);
+}
+.paste-btn:hover::before {
+    opacity: 1;
+}
+/* 悬浮单词卡片样式 */
+#dictCard {
+    position: fixed;
+    width: 290px;
+    max-width: 90vw;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    box-shadow: 0 10px 25px rgba(15, 23, 42, 0.14);
+    padding: 12px 14px;
+    font-size: 13px;
+    color: #1e293b;
+    z-index: 9999;
+    display: none;
+    line-height: 1.5;
+}
+.dict-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 1px solid #f1f5f9;
+    padding-bottom: 6px;
+    margin-bottom: 8px;
+}
+.dict-word {
+    font-size: 16px;
+    font-weight: 700;
+    color: #0f172a;
+}
+.dict-phonetic {
+    font-size: 12px;
+    color: #64748b;
+    margin-left: 6px;
+    font-family: "Lucida Sans Unicode", Arial, sans-serif;
+}
+.dict-speak-btn {
+    background: #eff6ff;
+    color: #2563eb;
+    border: none;
+    border-radius: 6px;
+    padding: 3px 8px;
+    font-size: 12px;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+.dict-speak-btn:hover {
+    background: #dbeafe;
+}
+.dict-meaning {
+    margin-bottom: 6px;
+}
+.dict-pos {
+    display: inline-block;
+    background: #f1f5f9;
+    color: #475569;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 1px 6px;
+    border-radius: 4px;
+    margin-right: 6px;
+}
+.dict-def {
+    color: #334155;
+}
+.dict-loading {
+    color: #94a3b8;
+    font-size: 12px;
+    text-align: center;
+    padding: 8px 0;
+}
+/* 升级版 DeepSeek 双语单词卡片 */
+#dictCard {
+    width: 325px;
+    padding: 14px 16px;
+}
+.dict-zh {
+    color: #1e293b;
+    font-weight: 500;
+}
+.dict-tip {
+    margin-top: 8px;
+    padding: 6px 8px;
+    background: #f8fafc;
+    border-left: 3px solid #3b82f6;
+    border-radius: 4px;
+    font-size: 12px;
+    color: #475569;
+}
+.dict-example {
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px dashed #e2e8f0;
+    font-size: 12.5px;
+}
+.dict-example-en {
+    color: #0f172a;
+    margin-bottom: 2px;
+}
+.dict-example-zh {
+    color: #64748b;
+}
+
+
+</style>
+</head>
+<body>
+<aside>
+    <button class="new-chat-btn" onclick="createNewSession()">➕ 新建对话</button>
+    <div class="session-list" id="sessionList"></div>
+</aside>
+<div class="workspace">
+    <header>
+		<div class="header-left">
+			<span class="logo">🤖 DeepSeek</span>
+
+			<!-- 1. 模型选择（悬停展开） -->
+			<div class="hover-dropdown">
+				<div class="dropdown-trigger">
+					<span class="dropdown-label">deepseek-chat</span>
+					<span class="dropdown-arrow">▼</span>
+				</div>
+				<div class="dropdown-menu">
+					<div class="dropdown-item active" data-value="deepseek-chat">deepseek-chat</div>
+					<div class="dropdown-item" data-value="deepseek-reasoner">deepseek-reasoner</div>
+				</div>
+				<input type="hidden" id="modelSelect" value="deepseek-chat">
+			</div>
+
+			<!-- 2. 微软在线发音人选择（悬停展开） -->
+			<div class="hover-dropdown">
+				<div class="dropdown-trigger">
+					<span class="dropdown-label">🔊 美式女声 (Aria)</span>
+					<span class="dropdown-arrow">▼</span>
+				</div>
+				<div class="dropdown-menu">
+					<div class="dropdown-item active" data-value="en-US-AriaNeural">🔊 美式女声 (Aria)</div>
+					<div class="dropdown-item" data-value="en-US-GuyNeural">🔊 美式男声 (Guy)</div>
+					<div class="dropdown-item" data-value="en-GB-SoniaNeural">🔊 英式女声 (Sonia)</div>
+					<div class="dropdown-item" data-value="en-GB-RyanNeural">🔊 英式男声 (Ryan)</div>
+				</div>
+				<input type="hidden" id="voiceSelect" value="en-US-AriaNeural">
+			</div>
+
+			<!-- 3. 角色模式 / 系统提示词选择（悬停展开） -->
+			<div class="hover-dropdown">
+				<div class="dropdown-trigger">
+					<span class="dropdown-label">🎭 简洁助手</span>
+					<span class="dropdown-arrow">▼</span>
+				</div>
+				<div class="dropdown-menu">
+					<div class="dropdown-item active" data-value="default">🎭 简洁助手</div>
+					<div class="dropdown-item" data-value="tutor">🎓 英语外教</div>
+					<div class="dropdown-item" data-value="coder">💻 代码专家</div>
+					<div class="dropdown-item" data-value="translator">🌐 中英互译</div>
+				</div>
+				<input type="hidden" id="roleSelect" value="default">
+			</div>
+		</div>
+
+        <div class="header-actions">
+            <button class="action-btn" onclick="exportToNotebook()">📓 保存到笔记本 (.md)</button>
+            <button class="action-btn" onclick="clearCurrentSession()">🧹 清空当前</button>
+        </div>
+    </header>
+    <main id="chatContainer"></main>
+    <footer>
+        <div class="input-box">
+            <button type="button" class="paste-btn" data-tooltip="粘贴剪贴板" onclick="pasteFromClipboard(this)">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path>
+                    <rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect>
+                </svg>
+            </button>
+            <textarea id="userInput" rows="1" placeholder="输入消息... (Enter 发送，Shift+Enter 换行)"></textarea>
+            <button id="sendBtn" class="send-btn" onclick="sendMessage()">发送</button>
+        </div>
+    </footer>
+
+</div>
+<canvas id="particleCanvas"></canvas>
+<div id="wordToast"></div>   <!-- 👈 就加在这里（<script> 的正上方） -->
+<div id="dictCard"></div>
+<script>
+const STORE_KEY = "ds_sessions_v1";
+const ROLE_PROMPTS = {
+    default: "你是一个简洁、高效的AI助手。",
+    tutor: "你是一位地道、耐心的英语外教。请多用自然地道的英文表达回复，并在关键处给出简明的中文解析、音标或例句，帮助用户提升英语语感与词汇量。",
+    coder: "你是一位资深全栈软件工程师与代码专家。请给出结构清晰、可直接运行的最佳实践代码，并简明扼要地解释核心逻辑与潜在边界问题。",
+    translator: "你是一位精通中英双语的专业翻译官。用户发中文时请翻译为地道自然的英文（可附 1-2 种不同语气的表达）；用户发英文时请翻译为流畅信达的中文并解析生词。"
+};
+let SYS_MSG = { role: "system", content: ROLE_PROMPTS.default };
+
+let sessions = [];
+let currentId = null;
+let isGenerating = false;
+
+const chatContainer = document.getElementById("chatContainer");
+const sessionList = document.getElementById("sessionList");
+const userInput = document.getElementById("userInput");
+const sendBtn = document.getElementById("sendBtn");
+
+const ICON_COPY = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="3" ry="3"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>`;
+const ICON_CHECK = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#16a34a" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>`;
+
+function copyText(text, btn) {
+    navigator.clipboard.writeText(text).then(() => {
+        if (btn.classList.contains("copy-icon-btn")) {
+            btn.innerHTML = ICON_CHECK;
+            btn.setAttribute("data-tooltip", "已复制");
+            setTimeout(() => {
+                btn.innerHTML = ICON_COPY;
+                btn.setAttribute("data-tooltip", "复制");
+            }, 1500);
+        } else {
+            const old = btn.textContent;
+            btn.textContent = "✅ 已复制";
+            setTimeout(() => btn.textContent = old, 1500);
+        }
+    });
+}
+
+
+function copyCodeBlock(btn) {
+    const code = btn.closest(".code-wrap").querySelector("code").innerText;
+    copyText(code, btn);
+}
+
+function parseMD(md) {
+    let html = md.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    const blocks = [];
+    html = html.replace(/```(\w*)\n([\s\S]*?)```/g, (_, lang, code) => {
+        const i = blocks.length;
+        const label = lang || "code";
+        blocks.push(`<div class="code-wrap"><div class="code-header"><span>${label}</span><button class="copy-code-btn" onclick="copyCodeBlock(this)">📋 复制代码</button></div><pre><code>${code.trimEnd()}</code></pre></div>`);
+        return `@@BLK_${i}@@`;
+    });
+    html = html.replace(/`([^`]+)`/g, "<code>$1</code>")
+               .replace(/\*\*([\s\S]+?)\*\*/g, "<strong>$1</strong>")
+               .replace(/^### (.*)$/gm, "<h3>$1</h3>")
+               .replace(/^## (.*)$/gm, "<h2>$1</h2>")
+               .replace(/^# (.*)$/gm, "<h1>$1</h1>");
+    const lines = html.split("\n"), out = [];
+    let inUl = false, inOl = false;
+    for (const line of lines) {
+        const ul = line.match(/^\s*[-*]\s+(.*)$/), ol = line.match(/^\s*\d+\.\s+(.*)$/);
+        if (ul) {
+            if (inOl) { out.push("</ol>"); inOl = false; }
+            if (!inUl) { out.push("<ul>"); inUl = true; }
+            out.push(`<li>${ul[1]}</li>`);
+        } else if (ol) {
+            if (inUl) { out.push("</ul>"); inUl = false; }
+            if (!inOl) { out.push("<ol>"); inOl = true; }
+            out.push(`<li>${ol[1]}</li>`);
+        } else {
+            if (inUl) { out.push("</ul>"); inUl = false; }
+            if (inOl) { out.push("</ol>"); inOl = false; }
+            if (!line.trim()) out.push("<br>");
+            else if (/^<(h[1-3]|div)/.test(line) || /^@@BLK_/.test(line)) out.push(line);
+            else out.push(`<p>${line}</p>`);
+        }
+    }
+    if (inUl) out.push("</ul>");
+    if (inOl) out.push("</ol>");
+    let res = out.join("");
+    blocks.forEach((b, i) => res = res.replace(`@@BLK_${i}@@`, b));
+    return res;
+}
+
+function saveStore() {
+    localStorage.setItem(STORE_KEY, JSON.stringify({ currentId, sessions }));
+}
+
+function loadStore() {
+    try {
+        const raw = JSON.parse(localStorage.getItem(STORE_KEY));
+        if (raw && Array.isArray(raw.sessions) && raw.sessions.length) {
+            sessions = raw.sessions;
+            currentId = raw.currentId || sessions[0].id;
+            renderSidebar();
+            renderChat();
+            return;
+        }
+    } catch (e) {}
+    createNewSession();
+}
+
+function getCurrentSession() {
+    return sessions.find(s => s.id === currentId);
+}
+
+function createNewSession() {
+    if (isGenerating) return;
+    const id = "chat_" + Date.now();
+    sessions.unshift({ id, title: "新对话", messages: [SYS_MSG] });
+    currentId = id;
+    saveStore();
+    renderSidebar();
+    renderChat();
+}
+
+function switchSession(id) {
+    if (isGenerating || id === currentId) return;
+    currentId = id;
+    saveStore();
+    renderSidebar();
+    renderChat();
+}
+
+function deleteSession(e, id) {
+    e.stopPropagation();
+    if (isGenerating) return;
+    sessions = sessions.filter(s => s.id !== id);
+    if (!sessions.length) createNewSession();
+    else {
+        if (currentId === id) currentId = sessions[0].id;
+        saveStore();
+        renderSidebar();
+        renderChat();
+    }
+}
+
+function clearCurrentSession() {
+    if (isGenerating) return;
+    const s = getCurrentSession();
+    if (s) {
+        s.messages = [SYS_MSG];
+        s.title = "新对话";
+        saveStore();
+        renderSidebar();
+        renderChat();
+    }
+}
+
+function renderSidebar() {
+    sessionList.innerHTML = "";
+    sessions.forEach(s => {
+        const div = document.createElement("div");
+        div.className = "session-item" + (s.id === currentId ? " active" : "");
+        div.onclick = () => switchSession(s.id);
+        div.innerHTML = `<span class="session-title">${s.title}</span><button class="del-btn" onclick="deleteSession(event, '${s.id}')">✕</button>`;
+        sessionList.appendChild(div);
+    });
+}
+
+function appendBubble(role, content) {
+    const row = document.createElement("div");
+    row.className = "msg-row " + role;
+    const bubble = document.createElement("div");
+    bubble.className = role === "assistant" ? "bubble md" : "bubble";
+	if (role === "assistant") {
+    bubble.innerHTML = parseMD(content);
+    makeWordsClickable(bubble);
+}
+
+    else bubble.textContent = content;
+
+    const toolbar = document.createElement("div");
+    toolbar.className = "msg-toolbar";
+    const copyBtn = document.createElement("button");
+    copyBtn.className = "copy-icon-btn";
+    copyBtn.setAttribute("data-tooltip", "复制");
+    copyBtn.innerHTML = ICON_COPY;
+    copyBtn.onclick = () => copyText(bubble.dataset.raw || content, copyBtn);
+    toolbar.appendChild(copyBtn);
+
+    bubble.dataset.raw = content;
+    row.appendChild(bubble);
+    row.appendChild(toolbar);
+    chatContainer.appendChild(row);
+    chatContainer.scrollTop = chatContainer.scrollHeight;
+    return bubble;
+}
+
+function renderChat() {
+    chatContainer.innerHTML = "";
+    const s = getCurrentSession();
+    if (!s || s.messages.length <= 1) {
+        appendBubble("assistant", "你好！我是你的 DeepSeek 助手，有什么可以帮你？");
+        return;
+    }
+    for (let i = 1; i < s.messages.length; i++) {
+        appendBubble(s.messages[i].role, s.messages[i].content);
+    }
+}
+
+function exportToNotebook() {
+    const s = getCurrentSession();
+    if (!s || s.messages.length <= 1) return alert("当前没有可保存的对话内容！");
+    let mdText = `# ${s.title}\n\n> 导出时间：${new Date().toLocaleString()}\n\n---\n\n`;
+    for (let i = 1; i < s.messages.length; i++) {
+        const m = s.messages[i];
+        mdText += `### ${m.role === "user" ? "🧑 我" : "🤖 DeepSeek"}\n\n${m.content}\n\n---\n\n`;
+    }
+    const blob = new Blob([mdText], { type: "text/markdown;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `${s.title.replace(/[\\/:*?"<>|]/g, "_")}.md`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+}
+
+function adjustInputHeight() {
+    userInput.style.height = "auto";
+    if (userInput.scrollHeight > 150) {
+        userInput.style.height = "150px";
+        userInput.style.overflowY = "auto";
+    } else {
+        userInput.style.height = userInput.scrollHeight + "px";
+        userInput.style.overflowY = "hidden";
+    }
+}
+
+userInput.addEventListener("input", adjustInputHeight);
+
+
+userInput.addEventListener("keydown", function (e) {
+    if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        sendMessage();
+    }
+});
+
+async function sendMessage() {
+    const text = userInput.value.trim();
+    if (!text || isGenerating) return;
+    const s = getCurrentSession();
+    if (s.messages.length === 1) {
+        s.title = text.slice(0, 18) + (text.length > 18 ? "..." : "");
+        renderSidebar();
+    }
+    isGenerating = true;
+    sendBtn.disabled = true;
+	userInput.value = "";
+	adjustInputHeight();
+
+    appendBubble("user", text);
+    s.messages.push({ role: "user", content: text });
+    saveStore();
+
+    const aiBubble = appendBubble("assistant", "思考中...");
+    let fullReply = "";
+    try {
+        const res = await fetch("/api/chat", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                messages: s.messages,
+                model: document.getElementById("modelSelect").value
+            })
+        });
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder("utf-8");
+        aiBubble.innerHTML = "";
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            fullReply += decoder.decode(value, { stream: true });
+            aiBubble.innerHTML = parseMD(fullReply);
+            aiBubble.dataset.raw = fullReply;
+            chatContainer.scrollTop = chatContainer.scrollHeight;
+        }
+		makeWordsClickable(aiBubble);
+        s.messages.push({ role: "assistant", content: fullReply });
+        saveStore();
+    } catch (err) {
+        aiBubble.textContent = "❌ 请求失败: " + err.message;
+    } finally {
+        isGenerating = false;
+        sendBtn.disabled = false;
+        userInput.focus();
+    }
+}
+// 自动识别 AI 回复中的英文单词并绑定点击复制（跳过代码块）
+// 1. 微软在线语音缓存与后台静默预加载引擎
+let currentAudio = null;
+const audioCache = new Map();
+const pendingRequests = new Map();
+const preloadQueue = [];
+let activePreloads = 0;
+const MAX_CONCURRENT_PRELOAD = 3;
+
+function fetchWordAudio(word) {
+    const voice = document.getElementById("voiceSelect").value;
+    const key = `${voice}::${word.toLowerCase()}`;
+    if (audioCache.has(key)) return Promise.resolve(audioCache.get(key));
+    if (pendingRequests.has(key)) return pendingRequests.get(key);
+
+    const req = fetch(`/api/tts?text=${encodeURIComponent(word)}&voice=${encodeURIComponent(voice)}`)
+        .then(res => {
+            if (!res.ok) throw new Error("TTS HTTP " + res.status);
+            return res.blob();
+        })
+        .then(blob => {
+            const url = URL.createObjectURL(blob);
+            audioCache.set(key, url);
+            pendingRequests.delete(key);
+            return url;
+        })
+        .catch(err => {
+            pendingRequests.delete(key);
+            console.warn("预加载发音跳过:", word, err);
+            return null;
+        });
+
+    pendingRequests.set(key, req);
+    return req;
+}
+
+
+function processPreloadQueue() {
+    while (activePreloads < MAX_CONCURRENT_PRELOAD && preloadQueue.length > 0) {
+        const word = preloadQueue.shift();
+        const key = word.toLowerCase();
+        if (audioCache.has(key) || pendingRequests.has(key)) continue;
+
+        activePreloads++;
+        fetchWordAudio(word).finally(() => {
+            activePreloads--;
+            processPreloadQueue();
+        });
+    }
+}
+
+function preloadWordsAudio(words) {
+    const uniqueWords = [...new Set(words)];
+    uniqueWords.forEach(w => {
+        const key = w.toLowerCase();
+        if (!audioCache.has(key) && !pendingRequests.has(key) && !preloadQueue.includes(w)) {
+            preloadQueue.push(w);
+        }
+    });
+    processPreloadQueue();
+}
+
+function playMicrosoftTTS(word) {
+    if (currentAudio) {
+        currentAudio.pause();
+        currentAudio = null;
+    }
+    fetchWordAudio(word).then(url => {
+        if (!url) return;
+        currentAudio = new Audio(url);
+        currentAudio.play().catch(() => {});
+    });
+}
+
+// 2. 自动识别 AI 回复中的英文单词并立即后台预缓存语音（跳过代码块）
+// 自动识别 AI 回复中的英文单词、绑定点击并立即后台预缓存发音
+function makeWordsClickable(container) {
+    const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT, {
+        acceptNode(node) {
+            if (!node.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
+            const parentTag = node.parentElement && node.parentElement.tagName;
+            if (["CODE", "PRE", "SCRIPT", "STYLE", "BUTTON"].includes(parentTag)) {
+                return NodeFilter.FILTER_REJECT;
+            }
+            return NodeFilter.FILTER_ACCEPT;
+        }
+    });
+
+    const textNodes = [];
+    let current;
+    while ((current = walker.nextNode())) textNodes.push(current);
+
+    const extractedWords = [];
+
+    textNodes.forEach(textNode => {
+        const text = textNode.nodeValue;
+        const regex = /\b([A-Za-z]+(?:['-][A-Za-z]+)*)\b/g;
+        if (!regex.test(text)) return;
+
+        const frag = document.createDocumentFragment();
+        let lastIndex = 0;
+        regex.lastIndex = 0;
+        let match;
+
+        while ((match = regex.exec(text)) !== null) {
+            if (match.index > lastIndex) {
+                frag.appendChild(document.createTextNode(text.slice(lastIndex, match.index)));
+            }
+            const word = match[1];
+            extractedWords.push(word);
+
+            const span = document.createElement("span");
+            span.className = "word-token";
+            span.textContent = word;
+            span.title = "点击复制并朗读: " + word;
+            frag.appendChild(span);
+            lastIndex = regex.lastIndex;
+        }
+        if (lastIndex < text.length) {
+            frag.appendChild(document.createTextNode(text.slice(lastIndex)));
+        }
+        textNode.parentNode.replaceChild(frag, textNode);
+    });
+
+    // 后台静默批量预缓存所有提取到的单词语音
+    if (extractedWords.length > 0) {
+        preloadWordsAudio(extractedWords);
+    }
+}
+
+
+
+let toastTimer = null;
+chatContainer.addEventListener("click", function (e) {
+    const token = e.target.closest(".word-token");
+    if (!token) return;
+    const word = token.textContent;
+
+    // 播放微软在线发音
+    playMicrosoftTTS(word);
+
+    // 复制到剪贴板并显示提示
+    navigator.clipboard.writeText(word).then(() => {
+        const toast = document.getElementById("wordToast");
+        const rect = token.getBoundingClientRect();
+        toast.textContent = `🔊 已复制并朗读: ${word}`;
+        toast.style.left = (rect.left + rect.width / 2) + "px";
+        toast.style.top = (rect.top - 6) + "px";
+        toast.style.opacity = "1";
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => { toast.style.opacity = "0"; }, 1300);
+    });
+});
+
+// 2. 彩色粒子鼠标旋转 + 彗星拖尾特效
+// 经典博客园 canvas-nest 背景粒子连线 + 鼠标引力吸附特效
+(function initParticleEffects() {
+    const canvas = document.getElementById("particleCanvas");
+    const ctx = canvas.getContext("2d");
+    let width = canvas.width = window.innerWidth;
+    let height = canvas.height = window.innerHeight;
+
+    window.addEventListener("resize", () => {
+        width = canvas.width = window.innerWidth;
+        height = canvas.height = window.innerHeight;
+    });
+
+    // 配置参数（清爽优雅不刺眼）
+    const CONFIG = {
+        count: 75,              // 屏幕粒子总数
+        color: "37, 99, 235",   // 粒子与连线 RGB 颜色（清新科技蓝）
+        opacity: 0.45,          // 基础透明度
+        pointSize: 1.5,         // 粒子圆点大小
+        linkDist: 120,          // 粒子之间互相连线的最大距离
+        mouseDist: 160,         // 鼠标吸附与连线的感应半径
+        pullStrength: 0.025     // 鼠标靠近时的柔和吸附力度
+    };
+
+    const mouse = { x: null, y: null };
+
+    window.addEventListener("mousemove", (e) => {
+        mouse.x = e.clientX;
+        mouse.y = e.clientY;
+    });
+
+    window.addEventListener("mouseleave", () => {
+        mouse.x = null;
+        mouse.y = null;
+    });
+
+    // 初始化随机游动粒子
+    const particles = Array.from({ length: CONFIG.count }, () => ({
+        x: Math.random() * width,
+        y: Math.random() * height,
+        vx: (Math.random() - 0.5) * 1.1,
+        vy: (Math.random() - 0.5) * 1.1
+    }));
+
+    function animate() {
+        ctx.clearRect(0, 0, width, height);
+
+        for (let i = 0; i < particles.length; i++) {
+            const p = particles[i];
+
+            // 1. 粒子正常游动与边界反弹
+            p.x += p.vx;
+            p.y += p.vy;
+            if (p.x < 0 || p.x > width) p.vx *= -1;
+            if (p.y < 0 || p.y > height) p.vy *= -1;
+
+            // 2. 鼠标引力吸附与连线效果
+            if (mouse.x !== null && mouse.y !== null) {
+                const dx = mouse.x - p.x;
+                const dy = mouse.y - p.y;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+
+                if (dist < CONFIG.mouseDist) {
+                    // 当粒子处于鼠标吸附圈外沿时，产生柔和的向心吸附牵引
+                    if (dist > CONFIG.mouseDist * 0.45) {
+                        p.x += dx * CONFIG.pullStrength;
+                        p.y += dy * CONFIG.pullStrength;
+                    }
+                    // 绘制粒子到鼠标光标的吸附连线
+                    const alpha = (1 - dist / CONFIG.mouseDist) * (CONFIG.opacity + 0.25);
+                    ctx.beginPath();
+                    ctx.moveTo(p.x, p.y);
+                    ctx.lineTo(mouse.x, mouse.y);
+                    ctx.strokeStyle = `rgba(${CONFIG.color}, ${alpha})`;
+                    ctx.lineWidth = 0.9;
+                    ctx.stroke();
+                }
+            }
+
+            // 3. 绘制粒子本身圆点
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, CONFIG.pointSize, 0, Math.PI * 2);
+            ctx.fillStyle = `rgba(${CONFIG.color}, ${CONFIG.opacity + 0.2})`;
+            ctx.fill();
+
+            // 4. 粒子与周围其他粒子互相连线
+            for (let j = i + 1; j < particles.length; j++) {
+                const p2 = particles[j];
+                const dx2 = p.x - p2.x;
+                const dy2 = p.y - p2.y;
+                const dist2 = Math.sqrt(dx2 * dx2 + dy2 * dy2);
+
+                if (dist2 < CONFIG.linkDist) {
+                    const alpha2 = (1 - dist2 / CONFIG.linkDist) * CONFIG.opacity;
+                    ctx.beginPath();
+                    ctx.moveTo(p.x, p.y);
+                    ctx.lineTo(p2.x, p2.y);
+                    ctx.strokeStyle = `rgba(${CONFIG.color}, ${alpha2})`;
+                    ctx.lineWidth = 0.6;
+                    ctx.stroke();
+                }
+            }
+        }
+
+        requestAnimationFrame(animate);
+    }
+
+    animate();
+})();
+
+// 初始化页面上所有鼠标悬停展开下拉组件
+document.querySelectorAll(".hover-dropdown").forEach(dropdown => {
+    const label = dropdown.querySelector(".dropdown-label");
+    const hiddenInput = dropdown.querySelector("input[type='hidden']");
+    const items = dropdown.querySelectorAll(".dropdown-item");
+
+    items.forEach(item => {
+        item.addEventListener("click", () => {
+            items.forEach(i => i.classList.remove("active"));
+            item.classList.add("active");
+            label.textContent = item.textContent;
+            if (hiddenInput) {
+                hiddenInput.value = item.dataset.value;
+                hiddenInput.dispatchEvent(new Event("change"));
+            }
+        });
+    });
+});
+// 切换角色模式时：同步更新当前会话的系统提示词
+document.getElementById("roleSelect").addEventListener("change", function () {
+    const promptText = ROLE_PROMPTS[this.value] || ROLE_PROMPTS.default;
+    SYS_MSG = { role: "system", content: promptText };
+    const s = getCurrentSession();
+    if (s && s.messages.length > 0) {
+        s.messages[0] = { role: "system", content: promptText };
+        saveStore();
+    }
+});
+
+// 切换微软发音人时：清空未执行的旧预加载队列，立即重新预加载当前屏幕单词的新声线
+document.getElementById("voiceSelect").addEventListener("change", function () {
+    preloadQueue.length = 0;
+    const words = Array.from(chatContainer.querySelectorAll(".word-token")).map(el => el.textContent);
+    if (words.length > 0) preloadWordsAudio(words);
+});
+async function pasteFromClipboard(btn) {
+    try {
+        const text = await navigator.clipboard.readText();
+        if (!text) {
+            btn.setAttribute("data-tooltip", "剪贴板为空");
+            setTimeout(() => btn.setAttribute("data-tooltip", "粘贴剪贴板"), 1500);
+            return;
+        }
+        // 如果输入框已有内容，自动换行或直接追加在末尾
+        userInput.value = userInput.value ? (userInput.value + "\n" + text) : text;
+		adjustInputHeight();
+        userInput.focus();
+
+        btn.setAttribute("data-tooltip", "已填入");
+        setTimeout(() => btn.setAttribute("data-tooltip", "粘贴剪贴板"), 1500);
+    } catch (err) {
+        alert("无法读取剪贴板，请在浏览器地址栏左侧允许剪贴板访问权限。");
+    }
+}
+// DeepSeek 双语智能单词卡片（带本地持久化缓存）
+const dictCard = document.getElementById("dictCard");
+const DICT_STORE_KEY = "ds_dict_cache_v1";
+const dictCache = new Map();
+
+// 初始化时从浏览器本地读取已查过的词典缓存
+try {
+    const savedDict = JSON.parse(localStorage.getItem(DICT_STORE_KEY) || "{}");
+    Object.entries(savedDict).forEach(([k, v]) => dictCache.set(k, v));
+} catch (e) {}
+
+function saveDictCache() {
+    try {
+        localStorage.setItem(DICT_STORE_KEY, JSON.stringify(Object.fromEntries(dictCache)));
+    } catch (e) {}
+}
+
+let hoverTimer = null;
+let hideCardTimer = null;
+
+async function fetchWordDefinition(word) {
+    const key = word.toLowerCase();
+    if (dictCache.has(key)) return dictCache.get(key);
+
+    try {
+        const res = await fetch(`/api/dict?word=${encodeURIComponent(word)}`);
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const data = await res.json();
+        if (data.error || !data.meanings) throw new Error(data.error || "解析失败");
+
+        dictCache.set(key, data);
+        saveDictCache();
+        return data;
+    } catch (e) {
+        console.warn("DeepSeek 查词失败:", e);
+        return null;
+    }
+}
+
+function positionDictCard(rect) {
+    dictCard.style.display = "block";
+    const cardRect = dictCard.getBoundingClientRect();
+    let left = rect.left;
+    let top = rect.bottom + 8;
+
+    if (left + cardRect.width > window.innerWidth - 16) {
+        left = window.innerWidth - cardRect.width - 16;
+    }
+    if (top + cardRect.height > window.innerHeight - 16) {
+        top = rect.top - cardRect.height - 8;
+    }
+    dictCard.style.left = Math.max(12, left) + "px";
+    dictCard.style.top = Math.max(12, top) + "px";
+}
+
+chatContainer.addEventListener("mouseover", function (e) {
+    const token = e.target.closest(".word-token");
+    if (!token) return;
+
+    clearTimeout(hideCardTimer);
+    clearTimeout(hoverTimer);
+
+    const word = token.textContent;
+    const rect = token.getBoundingClientRect();
+
+    // 悬停 350ms 触发查询（已缓存的词瞬间弹出）
+    hoverTimer = setTimeout(async () => {
+        if (!dictCache.has(word.toLowerCase())) {
+            dictCard.innerHTML = `<div class="dict-loading">🤖 DeepSeek 正在解析 <b>${word}</b> ...</div>`;
+            positionDictCard(rect);
+        }
+
+        const info = await fetchWordDefinition(word);
+        if (!info) {
+            dictCard.innerHTML = `<div class="dict-loading">⚠️ 暂无法获取 <b>${word}</b> 释义</div>`;
+            positionDictCard(rect);
+            return;
+        }
+
+        const meaningsHtml = (info.meanings || []).map(m =>
+            `<div class="dict-meaning"><span class="dict-pos">${m.pos}</span><span class="dict-zh">${m.zh}</span></div>`
+        ).join("");
+
+        const tipHtml = info.collocation ? `<div class="dict-tip">💡 ${info.collocation}</div>` : "";
+        const exampleHtml = info.example_en ? `
+            <div class="dict-example">
+                <div class="dict-example-en">${info.example_en}</div>
+                <div class="dict-example-zh">${info.example_zh || ""}</div>
+            </div>` : "";
+
+        dictCard.innerHTML = `
+            <div class="dict-header">
+                <div>
+                    <span class="dict-word">${info.word}</span>
+                    <span class="dict-phonetic">${info.phonetic || ""}</span>
+                </div>
+                <button class="dict-speak-btn" onclick="playMicrosoftTTS('${info.word.replace(/'/g, "\\'")}')">🔊 发音</button>
+            </div>
+            ${meaningsHtml}
+            ${tipHtml}
+            ${exampleHtml}
+        `;
+        positionDictCard(rect);
+    }, 350);
+});
+
+chatContainer.addEventListener("mouseout", function (e) {
+    const token = e.target.closest(".word-token");
+    if (!token) return;
+    clearTimeout(hoverTimer);
+    hideCardTimer = setTimeout(() => { dictCard.style.display = "none"; }, 220);
+});
+
+dictCard.addEventListener("mouseenter", () => clearTimeout(hideCardTimer));
+dictCard.addEventListener("mouseleave", () => {
+    hideCardTimer = setTimeout(() => { dictCard.style.display = "none"; }, 200);
+});
+
+
+loadStore();
+</script>
+</body>
+</html>
