@@ -967,6 +967,73 @@
 	  color: transparent !important;
 	  -webkit-text-fill-color: transparent !important;
 	}
+	/* 本地文件编辑器：左侧可视化文件夹树样式 */
+	.file-browser-pane {
+	  width: 250px;
+	  min-width: 190px;
+	  max-width: 380px;
+	  display: flex;
+	  flex-direction: column;
+	  border: 1px solid var(--border);
+	  border-radius: 6px;
+	  background: var(--panel-dark);
+	  overflow: hidden;
+	  flex-shrink: 0;
+	}
+
+	.file-browser-shortcuts {
+	  display: flex;
+	  flex-wrap: wrap;
+	  gap: 4px;
+	  padding: 6px;
+	  border-bottom: 1px solid var(--border);
+	  background: #232529;
+	}
+
+	.file-browser-shortcuts .btn {
+	  padding: 2px 6px;
+	  font-size: 12px;
+	}
+
+	.file-tree-list {
+	  flex: 1;
+	  overflow-y: auto;
+	  padding: 4px;
+	  font-family: 'Cascadia Code', 'JetBrains Mono', Consolas, 'Microsoft YaHei', monospace;
+	  font-size: 13px;
+	}
+
+	.fb-node {
+	  display: flex;
+	  align-items: center;
+	  gap: 6px;
+	  padding: 4px 8px;
+	  border-radius: 4px;
+	  cursor: pointer;
+	  color: #bcbec4;
+	  white-space: nowrap;
+	  overflow: hidden;
+	  text-overflow: ellipsis;
+	  user-select: none;
+	}
+
+	.fb-node:hover {
+	  background: rgba(84, 138, 247, 0.16);
+	}
+
+	.fb-node.active {
+	  background: #2e436e;
+	  color: #ffffff;
+	}
+
+	.fb-arrow {
+	  display: inline-block;
+	  width: 12px;
+	  font-size: 10px;
+	  color: #7a7e85;
+	  text-align: center;
+	  flex-shrink: 0;
+	}
 
 
   </style>
@@ -995,6 +1062,7 @@
         <button id="fontResetBtn" class="btn small" title="恢复默认字号 16px (Ctrl + 0)" style="padding: 2px 6px; min-width: 44px; font-variant-numeric: tabular-nums;">16px</button>
         <button id="fontIncreaseBtn" class="btn small" title="放大字体 (Ctrl + = 或 Ctrl + 滚轮向上)" style="padding: 2px 7px;">A+</button>
       </div>
+	  <button id="fileEditorButton" class="btn small" title="打开并编辑本地代码文件">📄 打开文件</button>
       <button id="editorButton" class="btn small" title="Ctrl+Shift+E">📝 多行编辑</button>
       <button id="predictionButton" class="btn small active">历史预测：开</button>
       <button id="helpButton" class="btn small" title="常用 CMD 命令速查与微软官方文档">📖 Help</button>
@@ -1097,6 +1165,67 @@
     <div class="dialog-footer">
       <button id="saveEditorCommandButton" class="btn">保存为快捷命令</button>
       <button id="sendEditorButton" class="btn primary">发送并执行</button>
+    </div>
+  </dialog>
+  <!-- 本地代码文件编辑器弹窗 -->
+  <dialog id="fileEditorDialog" style="width: min(860px, 95vw);">
+    <div class="dialog-header">
+      <h2 id="fileEditorDialogTitle">📄 本地代码文件编辑器</h2>
+      <div style="display: flex; align-items: center; gap: 8px; flex-shrink: 0;">
+        <div class="file-font-controls" style="display: inline-flex; align-items: center; gap: 2px; border: 1px solid var(--border); border-radius: 6px; padding: 2px; background: var(--panel-dark);">
+          <button id="fileFontDecreaseBtn" type="button" class="btn small" title="缩小字体 (Ctrl + 滚轮向下)" style="padding: 2px 7px;">A-</button>
+          <button id="fileFontResetBtn" type="button" class="btn small" title="恢复默认字号 14px" style="padding: 2px 6px; min-width: 44px; font-variant-numeric: tabular-nums;">14px</button>
+          <button id="fileFontIncreaseBtn" type="button" class="btn small" title="放大字体 (Ctrl + 滚轮向上)" style="padding: 2px 7px;">A+</button>
+        </div>
+        <button class="btn small" data-close="fileEditorDialog">关闭</button>
+      </div>
+    </div>
+
+    <div class="dialog-body">
+      <div style="display: flex; gap: 10px; height: 470px; min-height: 300px;">
+        <!-- 左侧：可视化文件夹树 -->
+        <div class="file-browser-pane">
+          <div class="file-browser-shortcuts">
+            <button type="button" class="btn small fb-root-btn" data-root="" title="当前项目目录">🏠 项目</button>
+            <button type="button" class="btn small fb-root-btn" data-root="~" title="当前用户主目录">👤 用户</button>
+            <button type="button" class="btn small fb-root-btn" data-root="~/Desktop" title="桌面">🖥️ 桌面</button>
+            <button type="button" class="btn small fb-root-btn" data-root="~/Downloads" title="下载文件夹">📥 下载</button>
+            <button type="button" class="btn small fb-root-btn" data-root="__drives__" title="查看所有磁盘盘符">💽 盘符</button>
+          </div>
+          <div id="fileBrowserTree" class="file-tree-list"></div>
+        </div>
+
+        <!-- 右侧：路径栏 + 实时高亮代码编辑器 -->
+        <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px;">
+          <div style="display: flex; gap: 8px; align-items: center;">
+            <input
+              id="filePathInput"
+              type="text"
+              spellcheck="false"
+              placeholder="点击左侧文件打开，或输入路径后回车..."
+              style="flex: 1; font-family: 'Cascadia Code', 'JetBrains Mono', Consolas, monospace;"
+            />
+            <button id="loadFileButton" type="button" class="btn">📂 加载</button>
+          </div>
+
+          <div class="cmd-code-editor" style="flex: 1; height: auto; min-height: 0;">
+            <pre id="fileLineNumbers" style="margin: 0; padding: 10px 8px 10px 10px; min-width: 42px; text-align: right; user-select: none; overflow: hidden; color: #5a5d63; background: #232529; border-right: 1px solid var(--border); font-family: 'Cascadia Code', 'JetBrains Mono', Consolas, monospace; font-size: 14px; line-height: 1.5; flex-shrink: 0;">1</pre>
+            <div class="editor-code-stage">
+              <pre id="fileHighlightLayer" aria-hidden="true"></pre>
+              <textarea id="fileContentText" spellcheck="false" placeholder="在左侧点击任意代码文件即可打开编辑（支持 Ctrl + S 保存）..."></textarea>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+
+    <div class="dialog-footer" style="justify-content: space-between;">
+      <span id="fileEditorStatus" class="hint">提示：按 Ctrl + S 保存修改</span>
+      <div style="display: flex; gap: 8px;">
+        <button id="runFileInTermButton" type="button" class="btn">⚡ 在终端运行</button>
+        <button id="saveFileButton" type="button" class="btn primary">💾 保存文件 (Ctrl+S)</button>
+      </div>
     </div>
   </dialog>
 

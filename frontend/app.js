@@ -3192,6 +3192,403 @@ if ($("#helpGlobalSearch")) {
     renderHelpCommands(keyword);
   });
 }
+// ----------------------------
+// 12. 本地代码文件编辑器 (加载 / 高亮 / Ctrl+S 保存)
+// ----------------------------
+
+const FILE_EDITOR_DEFAULT_FONT_SIZE = 14;
+const FILE_EDITOR_MIN_FONT_SIZE = 11;
+const FILE_EDITOR_MAX_FONT_SIZE = 30;
+
+let fileEditorFontSize = (() => {
+  const saved = Number(localStorage.getItem("web-terminal-file-editor-font-size"));
+  return Number.isFinite(saved) &&
+    saved >= FILE_EDITOR_MIN_FONT_SIZE &&
+    saved <= FILE_EDITOR_MAX_FONT_SIZE
+    ? saved
+    : FILE_EDITOR_DEFAULT_FONT_SIZE;
+})();
+
+function updateFileEditorView() {
+  const textarea = $("#fileContentText");
+  const lineNumbers = $("#fileLineNumbers");
+  if (!textarea) return;
+
+  const text = textarea.value;
+  if (lineNumbers) {
+    const count = Math.max(1, text.split("\n").length);
+    lineNumbers.textContent = Array.from({ length: count }, (_, i) => String(i + 1)).join("\n");
+    lineNumbers.scrollTop = textarea.scrollTop;
+  }
+
+  const highlightLayer = ensureHighlightLayer(textarea, "fileHighlightLayer");
+  if (highlightLayer) {
+    highlightLayer.innerHTML = renderCommandCodeHighlight(text);
+    highlightLayer.scrollTop = textarea.scrollTop;
+    highlightLayer.scrollLeft = textarea.scrollLeft;
+  }
+}
+
+function applyFileEditorFontSize(nextSize) {
+  const clamped = Math.max(
+    FILE_EDITOR_MIN_FONT_SIZE,
+    Math.min(FILE_EDITOR_MAX_FONT_SIZE, Math.round(nextSize))
+  );
+  fileEditorFontSize = clamped;
+  localStorage.setItem("web-terminal-file-editor-font-size", String(clamped));
+
+  const resetBtn = $("#fileFontResetBtn");
+  if (resetBtn) {
+    resetBtn.textContent = `${clamped}px`;
+  }
+
+  const targets = [$("#fileLineNumbers"), $("#fileHighlightLayer"), $("#fileContentText")];
+  for (const el of targets) {
+    if (!el) continue;
+    el.style.setProperty("font-family", TERMINAL_FONT_FAMILY, "important");
+    el.style.setProperty("font-size", `${clamped}px`, "important");
+    el.style.setProperty("line-height", "1.5", "important");
+  }
+  updateFileEditorView();
+}
+
+async function loadFileIntoEditor(targetPath = null) {
+  const pathInput = $("#filePathInput");
+  const path = (targetPath !== null ? targetPath : pathInput?.value || "").trim();
+  if (!path) {
+    alert("请输入要打开的文件路径");
+    pathInput?.focus();
+    return;
+  }
+
+  try {
+    if ($("#fileEditorStatus")) {
+      $("#fileEditorStatus").textContent = "正在加载文件...";
+    }
+    const res = await api(`/api/file?path=${encodeURIComponent(path)}`);
+    if (pathInput) pathInput.value = res.path;
+    if ($("#fileContentText")) {
+      $("#fileContentText").value = res.content;
+      $("#fileContentText").scrollTop = 0;
+      $("#fileContentText").scrollLeft = 0;
+    }
+    if ($("#fileEditorDialogTitle")) {
+      const fileName = res.path.split(/[\\/]/).pop();
+      $("#fileEditorDialogTitle").textContent = `📄 ${fileName}`;
+    }
+    if ($("#fileEditorStatus")) {
+      $("#fileEditorStatus").textContent = `已加载 (${res.encoding})：${res.path}`;
+    }
+    updateFileEditorView();
+    $("#fileContentText")?.focus();
+  } catch (error) {
+    if ($("#fileEditorStatus")) {
+      $("#fileEditorStatus").textContent = `加载失败：${error.message}`;
+    }
+    reportError(error);
+  }
+}
+
+async function saveFileFromEditor() {
+  const path = ($("#filePathInput")?.value || "").trim();
+  const content = $("#fileContentText")?.value ?? "";
+
+  if (!path) {
+    alert("请先填写保存路径");
+    $("#filePathInput")?.focus();
+    return;
+  }
+
+  try {
+    const res = await api("/api/file", {
+      method: "PUT",
+      body: { path, content },
+    });
+    const now = new Date().toLocaleTimeString();
+    if ($("#fileEditorStatus")) {
+      $("#fileEditorStatus").textContent = `✅ 已保存 (${now})：${res.path}`;
+    }
+    setStatus(`文件已保存：${res.path}`);
+  } catch (error) {
+    if ($("#fileEditorStatus")) {
+      $("#fileEditorStatus").textContent = `❌ 保存失败：${error.message}`;
+    }
+    reportError(error);
+  }
+}
+const expandedBrowserDirs = new Set();
+let activeBrowserFilePath = "";
+
+function getFileIcon(name) {
+  const lower = name.toLowerCase();
+  if (lower.endsWith(".py")) return "🐍";
+  if (lower.endsWith(".html") || lower.endsWith(".htm")) return "🌐";
+  if (lower.endsWith(".js") || lower.endsWith(".ts")) return "📜";
+  if (lower.endsWith(".css")) return "🎨";
+  if (lower.endsWith(".json") || lower.endsWith(".yml") || lower.endsWith(".yaml")) return "⚙️";
+  if (lower.endsWith(".sql") || lower.endsWith(".db")) return "🗄️";
+  if (lower.endsWith(".bat") || lower.endsWith(".ps1") || lower.endsWith(".sh")) return "⚡";
+  if (lower.endsWith(".md") || lower.endsWith(".txt") || lower.endsWith(".log")) return "📝";
+  return "📄";
+}
+
+async function renderFileBrowserRoot(rootPath = "") {
+  const treeEl = $("#fileBrowserTree");
+  if (!treeEl) return;
+  treeEl.textContent = "加载目录中...";
+
+  try {
+    const data = await api(`/api/fs/list?path=${encodeURIComponent(rootPath)}`);
+    treeEl.replaceChildren();
+
+    // 顶部显示返回上级目录入口
+    if (data.parent) {
+      const upRow = document.createElement("div");
+      upRow.className = "fb-node";
+      upRow.style.color = "#56a8f5";
+      upRow.innerHTML = `<span class="fb-arrow"></span><span>⬆️</span><span>.. (返回上级)</span>`;
+      upRow.addEventListener("click", () => renderFileBrowserRoot(data.parent));
+      treeEl.appendChild(upRow);
+    }
+
+    await appendBrowserNodes(treeEl, data.items, 0);
+  } catch (error) {
+    treeEl.textContent = `加载失败: ${error.message}`;
+  }
+}
+
+async function appendBrowserNodes(container, items, depth) {
+  if (!items || items.length === 0) {
+    if (depth === 0) {
+      const empty = document.createElement("div");
+      empty.className = "hint";
+      empty.style.padding = "8px";
+      empty.textContent = "(空文件夹)";
+      container.appendChild(empty);
+    }
+    return;
+  }
+
+  for (const item of items) {
+    const row = document.createElement("div");
+    row.className = "fb-node";
+    row.style.paddingLeft = `${8 + depth * 14}px`;
+    row.title = item.path;
+
+    if (item.is_dir) {
+      const isOpen = expandedBrowserDirs.has(item.path);
+      const arrow = document.createElement("span");
+      arrow.className = "fb-arrow";
+      arrow.textContent = isOpen ? "▼" : "▶";
+
+      const icon = document.createElement("span");
+      icon.textContent = isOpen ? "📂" : "📁";
+
+      const label = document.createElement("span");
+      label.textContent = item.name;
+      label.style.overflow = "hidden";
+      label.style.textOverflow = "ellipsis";
+
+      row.append(arrow, icon, label);
+      container.appendChild(row);
+
+      const childWrap = document.createElement("div");
+      container.appendChild(childWrap);
+
+      if (isOpen) {
+        try {
+          const sub = await api(`/api/fs/list?path=${encodeURIComponent(item.path)}`);
+          await appendBrowserNodes(childWrap, sub.items, depth + 1);
+        } catch {
+          // 忽略无权限子目录
+        }
+      }
+
+      row.addEventListener("click", async () => {
+        if (expandedBrowserDirs.has(item.path)) {
+          expandedBrowserDirs.delete(item.path);
+          arrow.textContent = "▶";
+          icon.textContent = "📁";
+          childWrap.replaceChildren();
+        } else {
+          expandedBrowserDirs.add(item.path);
+          arrow.textContent = "▼";
+          icon.textContent = "📂";
+          childWrap.textContent = "加载中...";
+          try {
+            const sub = await api(`/api/fs/list?path=${encodeURIComponent(item.path)}`);
+            childWrap.replaceChildren();
+            await appendBrowserNodes(childWrap, sub.items, depth + 1);
+          } catch (err) {
+            childWrap.textContent = "";
+            reportError(err);
+          }
+        }
+      });
+    } else {
+      if (activeBrowserFilePath === item.path) {
+        row.classList.add("active");
+      }
+
+      const spacer = document.createElement("span");
+      spacer.className = "fb-arrow";
+
+      const icon = document.createElement("span");
+      icon.textContent = getFileIcon(item.name);
+
+      const label = document.createElement("span");
+      label.textContent = item.name;
+      label.style.overflow = "hidden";
+      label.style.textOverflow = "ellipsis";
+
+      row.append(spacer, icon, label);
+      container.appendChild(row);
+
+      row.addEventListener("click", () => {
+        activeBrowserFilePath = item.path;
+        document.querySelectorAll("#fileBrowserTree .fb-node").forEach((n) => n.classList.remove("active"));
+        row.classList.add("active");
+        loadFileIntoEditor(item.path);
+      });
+    }
+  }
+}
+
+document.querySelectorAll(".fb-root-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    expandedBrowserDirs.clear();
+    renderFileBrowserRoot(btn.dataset.root || "");
+  });
+});
+
+function openFileEditorDialog(presetPath = "") {
+  showDialog($("#fileEditorDialog"));
+  applyFileEditorFontSize(fileEditorFontSize);
+
+  if ($("#fileBrowserTree") && !$("#fileBrowserTree").children.length) {
+    renderFileBrowserRoot("");
+  }
+
+  const pathInput = $("#filePathInput");
+  if (presetPath && pathInput) {
+    pathInput.value = presetPath;
+    loadFileIntoEditor(presetPath);
+  } else {
+    updateFileEditorView();
+    (pathInput?.value ? $("#fileContentText") : pathInput)?.focus();
+  }
+}
+
+
+if ($("#fileEditorButton")) {
+  $("#fileEditorButton").addEventListener("click", () => openFileEditorDialog());
+}
+
+if ($("#loadFileButton")) {
+  $("#loadFileButton").addEventListener("click", () => loadFileIntoEditor());
+}
+
+if ($("#filePathInput")) {
+  $("#filePathInput").addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      loadFileIntoEditor();
+    }
+  });
+}
+
+if ($("#saveFileButton")) {
+  $("#saveFileButton").addEventListener("click", saveFileFromEditor);
+}
+
+if ($("#runFileInTermButton")) {
+  $("#runFileInTermButton").addEventListener("click", async () => {
+    const path = ($("#filePathInput")?.value || "").trim();
+    if (!path) return;
+    await saveFileFromEditor();
+    closeDialog("fileEditorDialog");
+    if (path.toLowerCase().endsWith(".py")) {
+      sendCommand(`python "${path}"`, true);
+    } else {
+      sendCommand(`"${path}"`, true);
+    }
+  });
+}
+
+if ($("#fileFontDecreaseBtn")) {
+  $("#fileFontDecreaseBtn").addEventListener("click", () => {
+    applyFileEditorFontSize(fileEditorFontSize - 1);
+    $("#fileContentText")?.focus();
+  });
+}
+
+if ($("#fileFontIncreaseBtn")) {
+  $("#fileFontIncreaseBtn").addEventListener("click", () => {
+    applyFileEditorFontSize(fileEditorFontSize + 1);
+    $("#fileContentText")?.focus();
+  });
+}
+
+if ($("#fileFontResetBtn")) {
+  $("#fileFontResetBtn").addEventListener("click", () => {
+    applyFileEditorFontSize(FILE_EDITOR_DEFAULT_FONT_SIZE);
+    $("#fileContentText")?.focus();
+  });
+}
+
+if ($("#fileEditorDialog")) {
+  $("#fileEditorDialog").addEventListener(
+    "wheel",
+    (event) => {
+      if (!event.ctrlKey) return;
+      event.preventDefault();
+      event.stopPropagation();
+
+      if (event.deltaY < 0) {
+        applyFileEditorFontSize(fileEditorFontSize + 1);
+      } else if (event.deltaY > 0) {
+        applyFileEditorFontSize(fileEditorFontSize - 1);
+      }
+    },
+    { passive: false }
+  );
+}
+
+if ($("#fileContentText")) {
+  $("#fileContentText").addEventListener("input", updateFileEditorView);
+
+  $("#fileContentText").addEventListener("scroll", () => {
+    const textarea = $("#fileContentText");
+    if ($("#fileLineNumbers")) {
+      $("#fileLineNumbers").scrollTop = textarea.scrollTop;
+    }
+    const layer = document.getElementById("fileHighlightLayer");
+    if (layer) {
+      layer.scrollTop = textarea.scrollTop;
+      layer.scrollLeft = textarea.scrollLeft;
+    }
+  });
+
+  $("#fileContentText").addEventListener("keydown", (event) => {
+    // Ctrl + S 快捷保存
+    if (event.ctrlKey && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "s") {
+      event.preventDefault();
+      saveFileFromEditor();
+      return;
+    }
+
+    // Tab 键插入 4 个空格
+    if (event.key === "Tab") {
+      event.preventDefault();
+      const textarea = event.target;
+      const start = textarea.selectionStart;
+      const end = textarea.selectionEnd;
+      textarea.value = textarea.value.slice(0, start) + "    " + textarea.value.slice(end);
+      textarea.selectionStart = textarea.selectionEnd = start + 4;
+      updateFileEditorView();
+    }
+  });
+}
 
 start();
 

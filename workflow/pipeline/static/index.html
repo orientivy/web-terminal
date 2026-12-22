@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>下载目录步进循环 ETL 控制台</title>
+  <style>
+    :root {
+      --bg: #0f172a; --panel: #1e293b; --border: #334155;
+      --text: #e2e8f0; --muted: #94a3b8; --primary: #38bdf8;
+      --success: #4ade80; --error: #f87171; --danger: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 24px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
+    .container { max-width: 1000px; margin: 0 auto; display: grid; gap: 16px; }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 16px 20px; }
+    .header { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+    h1 { font-size: 18px; margin: 0; }
+    .muted { font-size: 12px; color: var(--muted); margin-top: 4px; }
+    .badge { font-size: 12px; padding: 4px 10px; border-radius: 999px; background: #0b1220; border: 1px solid var(--border); color: var(--primary); }
+    button, a.btn {
+      display: inline-flex; align-items: center; justify-content: center; text-decoration: none;
+      background: var(--primary); color: #082f49; border: none; padding: 8px 14px;
+      border-radius: 6px; font-weight: 600; cursor: pointer; font-size: 14px;
+    }
+    button.danger { background: var(--danger); color: #fff; }
+    button.secondary { background: transparent; color: var(--text); border: 1px solid var(--border); }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 14px; }
+    th, td { text-align: left; padding: 9px; border-bottom: 1px solid var(--border); }
+    tr.selectable:hover { background: rgba(56, 189, 248, 0.08); cursor: pointer; }
+    tr.selected { background: rgba(56, 189, 248, 0.2); }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-top: 12px; }
+    label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+    input, select {
+      width: 100%; padding: 8px 10px; border-radius: 6px;
+      border: 1px solid var(--border); background: #0b1220; color: var(--text);
+    }
+    pre.sql-box {
+      background: #090d16; border: 1px solid var(--border); border-radius: 8px;
+      padding: 10px; font-size: 12px; color: #93c5fd; overflow-x: auto; margin: 10px 0;
+    }
+    #log-box {
+      background: #090d16; border: 1px solid var(--border); border-radius: 8px;
+      padding: 12px; height: 220px; overflow-y: auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; line-height: 1.6;
+    }
+    .log-INFO { color: #cbd5e1; }
+    .log-DONE { color: var(--success); }
+    .log-ERROR { color: var(--error); }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="card header">
+      <div>
+        <h1>下载目录步进循环 ETL 控制台</h1>
+        <div id="meta-info" class="muted">加载中...</div>
+      </div>
+      <div style="display:flex;gap:10px;align-items:center;">
+        <span id="status-badge" class="badge">第 1 轮 · WAITING_SELECTION</span>
+        <button id="btn-restart" class="secondary">重置并重开循环</button>
+        <button id="btn-exit" class="danger">退出循环</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div style="font-weight:600;">Step 1 & 2：选择文件编号 → 删首行入 MySQL → 拉取 SQL 模板</div>
+      <table>
+        <thead>
+          <tr><th style="width:70px;">编号</th><th>文件名</th><th style="width:110px;">大小 (B)</th><th style="width:180px;">修改时间</th></tr>
+        </thead>
+        <tbody id="file-tbody"></tbody>
+      </table>
+      <div class="grid-2">
+        <div>
+          <label>导入目标表名</label>
+          <input id="target-table" type="text" value="stg_excel_import" />
+        </div>
+        <div>
+          <label>SQL 模板（含备注变量）</label>
+          <select id="sql-template-select"></select>
+        </div>
+        <div>
+          <label>写入模式</label>
+          <select id="if-exists">
+            <option value="replace">replace（覆盖）</option>
+            <option value="append">append（追加）</option>
+          </select>
+        </div>
+        <div style="display:flex;align-items:flex-end;">
+          <button id="btn-import" disabled style="width:100%;">删首行并导入 MySQL</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="vars-card" class="card hidden">
+      <div style="font-weight:600;">Step 3：填写模板变量并执行 SQL 导出 Excel（完成后自动进下一轮）</div>
+      <div id="tpl-desc" class="muted"></div>
+      <pre id="sql-preview" class="sql-box"></pre>
+      <div id="dynamic-vars" class="grid-2"></div>
+      <div class="grid-2">
+        <div>
+          <label>Excel 导出模板（templates_xlsx/）</label>
+          <select id="xlsx-template-select"></select>
+        </div>
+        <div>
+          <label>输出文件名</label>
+          <input id="output-filename" type="text" value="report_result.xlsx" />
+        </div>
+        <div style="display:flex;align-items:flex-end;gap:10px;">
+          <button id="btn-export" style="flex:1;">执行 SQL 并写入 Excel</button>
+          <a id="btn-download" class="btn hidden" href="/api/session/download">下载最新报表</a>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div style="font-weight:600;margin-bottom:8px;">实时日志 (SSE)</div>
+      <div id="log-box"></div>
+    </div>
+  </div>
+
+  <script>
+    let selectedIndex = null;
+    const statusBadge = document.getElementById("status-badge");
+    const fileTbody = document.getElementById("file-tbody");
+    const sqlSelect = document.getElementById("sql-template-select");
+    const xlsxSelect = document.getElementById("xlsx-template-select");
+    const btnImport = document.getElementById("btn-import");
+    const varsCard = document.getElementById("vars-card");
+    const dynamicVars = document.getElementById("dynamic-vars");
+    const btnDownload = document.getElementById("btn-download");
+    const logBox = document.getElementById("log-box");
+
+    function appendLog(e) {
+      const div = document.createElement("div");
+      div.className = `log-${e.level}`;
+      div.textContent = `[${e.time}] [${e.level}] ${e.message}`;
+      logBox.appendChild(div);
+      logBox.scrollTop = logBox.scrollHeight;
+    }
+
+    function fillSelect(select, items, emptyText) {
+      const prev = select.value;
+      select.innerHTML = "";
+      if (!items.length) {
+        const opt = document.createElement("option");
+        opt.value = "";
+        opt.textContent = emptyText;
+        select.appendChild(opt);
+        return;
+      }
+      items.forEach((n) => {
+        const opt = document.createElement("option");
+        opt.value = n;
+        opt.textContent = n;
+        select.appendChild(opt);
+      });
+      if (prev && items.includes(prev)) select.value = prev;
+    }
+
+    function renderFiles(files) {
+      fileTbody.innerHTML = "";
+      selectedIndex = null;
+      btnImport.disabled = true;
+      if (!files.length) {
+        fileTbody.innerHTML = `<tr><td colspan="4" class="muted">下载目录中没有文件</td></tr>`;
+        return;
+      }
+      files.forEach((f) => {
+        const tr = document.createElement("tr");
+        tr.className = "selectable";
+        tr.innerHTML = `<td>#${f.index}</td><td>${f.name}</td><td>${f.size}</td><td>${f.mtime}</td>`;
+        tr.onclick = () => {
+          document.querySelectorAll("tr.selectable").forEach((r) => r.classList.remove("selected"));
+          tr.classList.add("selected");
+          selectedIndex = f.index;
+          btnImport.disabled = false;
+        };
+        fileTbody.appendChild(tr);
+      });
+    }
+
+    function renderVarForm(tpl, fileName, tableName) {
+      varsCard.classList.remove("hidden");
+      document.getElementById("tpl-desc").textContent = `文件：${fileName || "-"} · 表：${tableName || "-"} · ${tpl.title}`;
+      document.getElementById("sql-preview").textContent = tpl.sql;
+      dynamicVars.innerHTML = "";
+      (tpl.variables || []).forEach((v) => {
+        const wrap = document.createElement("div");
+        wrap.innerHTML = `<label>${v.label} (${v.name})</label><input data-var="${v.name}" type="text" value="${v.default || ""}" />`;
+        dynamicVars.appendChild(wrap);
+      });
+    }
+
+    async function syncAll(forceFileRender = false) {
+      const data = await (await fetch("/api/session")).json();
+      const loop = data.loop || {};
+      const session = data.session || {};
+      statusBadge.textContent = `第 ${loop.round || 1} 轮 · ${session.status || "WAITING_SELECTION"}`;
+
+      if (session.templates) {
+        fillSelect(sqlSelect, session.templates.sql_templates || [], "无 SQL 模板");
+        fillSelect(xlsxSelect, session.templates.xlsx_templates || [], "无 Excel 模板");
+      }
+
+      if (session.status === "WAITING_SELECTION" && (forceFileRender || !fileTbody.dataset.round || fileTbody.dataset.round !== String(session.round))) {
+        renderFiles(session.files || []);
+        fileTbody.dataset.round = String(session.round);
+        varsCard.classList.add("hidden");
+      } else if (session.status === "WAITING_TEMPLATE_VARS" && session.sql_template) {
+        renderVarForm(session.sql_template, session.selected_file, session.imported_table);
+      }
+
+      if (session.output_path) btnDownload.classList.remove("hidden");
+      document.getElementById("meta-info").textContent =
+        `循环状态：${loop.active ? "进行中（导出后自动下一轮）" : "已退出"} · 当前轮次：${loop.round || 1}`;
+    }
+
+    function connectSSE() {
+      const es = new EventSource("/api/session/stream");
+      es.onmessage = async (ev) => {
+        const entry = JSON.parse(ev.data);
+        appendLog(entry);
+        await syncAll(!!entry.next_round);
+      };
+    }
+
+    btnImport.onclick = async () => {
+      if (selectedIndex === null) return;
+      btnImport.disabled = true;
+      await fetch("/api/session/import-step", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          index: selectedIndex,
+          target_table: document.getElementById("target-table").value.trim(),
+          template_name: sqlSelect.value,
+          if_exists: document.getElementById("if-exists").value,
+        }),
+      });
+    };
+
+    document.getElementById("btn-export").onclick = async () => {
+      const vars = {};
+      dynamicVars.querySelectorAll("input[data-var]").forEach((inp) => {
+        vars[inp.dataset.var] = inp.value;
+      });
+      await fetch("/api/session/query-export", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          vars,
+          xlsx_template_name: xlsxSelect.value || null,
+          output_filename: document.getElementById("output-filename").value.trim(),
+        }),
+      });
+    };
+
+    document.getElementById("btn-exit").onclick = async () => {
+      await fetch("/api/loop/exit", { method: "POST" });
+      await syncAll(false);
+    };
+
+    document.getElementById("btn-restart").onclick = async () => {
+      logBox.innerHTML = "";
+      btnDownload.classList.add("hidden");
+      await fetch("/api/loop/restart", { method: "POST" });
+      await syncAll(true);
+    };
+
+    (async () => {
+      const meta = await (await fetch("/api/meta")).json();
+      document.getElementById("meta-info").textContent = `目录：${meta.downloads_dir} · MockDB：${meta.mock_db}`;
+      connectSSE();
+      await syncAll(true);
+    })();
+  </script>
+</body>
+</html>

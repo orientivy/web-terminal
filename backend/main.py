@@ -535,6 +535,96 @@ def save_settings(data: SettingsInput):
 
     return {"ok": True}
 
+class FileSaveInput(BaseModel):
+    path: str = Field(min_length=1, max_length=1000)
+    content: str = Field(max_length=5_000_000)
+
+
+@app.get("/api/file")
+def read_local_file(path: str):
+    file_path = Path(path.strip().strip('"').strip("'")).expanduser()
+    if not file_path.exists() or not file_path.is_file():
+        raise HTTPException(404, f"文件不存在: {file_path}")
+    if file_path.stat().st_size > 2_000_000:
+        raise HTTPException(400, "文件超过 2 MB，不支持在网页端直接打开")
+
+    for enc in ("utf-8", "utf-8-sig", "gbk", "latin-1"):
+        try:
+            content = file_path.read_text(encoding=enc)
+            return {
+                "path": str(file_path.resolve()),
+                "content": content,
+                "encoding": enc,
+            }
+        except UnicodeDecodeError:
+            continue
+
+    raise HTTPException(400, "无法识别该文件的文本编码（可能是二进制文件）")
+
+
+@app.put("/api/file")
+def save_local_file(data: FileSaveInput):
+    file_path = Path(data.path.strip().strip('"').strip("'")).expanduser()
+    file_path.parent.mkdir(parents=True, exist_ok=True)
+    file_path.write_text(data.content, encoding="utf-8")
+    return {"ok": True, "path": str(file_path.resolve())}
+@app.get("/api/fs/list")
+def list_directory(path: str = ""):
+    raw = path.strip().strip('"').strip("'")
+
+    # 1. 如果传 "__drives__"，列出 Windows 盘符或根目录
+    if raw == "__drives__":
+        items = []
+        if os.name == "nt":
+            import string
+            for letter in string.ascii_uppercase:
+                drive = Path(f"{letter}:\\")
+                if drive.exists():
+                    items.append({
+                        "name": f"{letter}:\\",
+                        "path": str(drive),
+                        "is_dir": True,
+                    })
+        else:
+            items.append({"name": "/", "path": "/", "is_dir": True})
+        return {"current": "__drives__", "parent": None, "items": items}
+
+    # 2. 默认打开项目根目录
+    target = Path(raw).expanduser() if raw else ROOT
+    if not target.exists() or not target.is_dir():
+        raise HTTPException(404, f"目录不存在: {target}")
+
+    resolved = target.resolve()
+    parent = str(resolved.parent) if resolved.parent != resolved else "__drives__"
+
+    entries = []
+    try:
+        for child in resolved.iterdir():
+            name = child.name
+            if name.startswith(".") and name not in (".env", ".gitignore"):
+                continue
+            if name in ("__pycache__", "node_modules", ".git", ".venv", "venv"):
+                continue
+            try:
+                is_dir = child.is_dir()
+            except OSError:
+                continue
+            entries.append({
+                "name": name,
+                "path": str(child),
+                "is_dir": is_dir,
+            })
+    except PermissionError:
+        raise HTTPException(403, f"无权限访问目录: {resolved}")
+
+    # 文件夹排在前面，按名称字母序排列
+    entries.sort(key=lambda x: (not x["is_dir"], x["name"].lower()))
+
+    return {
+        "current": str(resolved),
+        "parent": parent,
+        "items": entries,
+    }
 
 
 # ----------------------------
