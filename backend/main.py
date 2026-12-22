@@ -585,27 +585,35 @@ class TerminalProcess:
 
             self.pid = pid
             self.fd = fd
+    def isalive(self) -> bool:
+        if self.closed:
+            return False
+        if os.name == "nt":
+            try:
+                return bool(self.process.isalive())
+            except Exception:
+                return False
+        try:
+            pid, _ = os.waitpid(self.pid, os.WNOHANG)
+            return pid == 0
+        except ChildProcessError:
+            return False
 
     def read(self):
         try:
             if os.name == "nt":
-                return self.process.read(4096)
+                return self.process.read(8192)
 
-            return os.read(self.fd, 4096)
+            return os.read(self.fd, 8192)
 
         except EOFError:
-            return b"" if os.name != "nt" else ""
+            return None
 
         except OSError as exc:
-            # 主动关闭终端时底层 socket 中断属于正常现象，静默返回空串结束读取循环
-            if self.closed:
-                return b"" if os.name != "nt" else ""
-
-            print(
-                f"[PTY read error] {type(exc).__name__}: {exc!r}",
-                flush=True,
-            )
-            raise
+            if self.closed or not self.isalive():
+                return None
+            # 瞬时管道抖动且进程仍存活时，返回空串继续读取，不中断会话
+            return ""
 
     def write(self, data: str):
         if self.closed:
@@ -705,32 +713,32 @@ async def terminal_socket(websocket: WebSocket):
 
     async def pump_output():
         try:
-            while True:
+            while not process.closed:
                 data = await asyncio.to_thread(process.read)
 
-                if not data:
-
-                    print("[PTY] Empty read; stopping output pump", flush=True)
+                if data is None:
                     break
 
-
+                if not data:
+                    if not process.isalive():
+                        break
+                    await asyncio.sleep(0.005)
+                    continue
 
                 if isinstance(data, bytes):
                     await websocket.send_bytes(data)
                 else:
-                    await websocket.send_text(
-                        json.dumps(
-                            {"type": "output", "data": data},
-                            ensure_ascii=False,
-                        )
-                    )
+                    await websocket.send_bytes(data.encode("utf-8", errors="replace"))
         except Exception:
-            import traceback
-            print("[PTY output pump error]", flush=True)
-            traceback.print_exc()
-
+            if not process.closed:
+                import traceback
+                print("[PTY output pump error]", flush=True)
+                traceback.print_exc()
         finally:
             await asyncio.to_thread(process.close)
+            with suppress(Exception):
+                await websocket.close()
+
 
     output_task = asyncio.create_task(pump_output())
 
@@ -801,4 +809,7 @@ if __name__ == "__main__":
         host="127.0.0.1",
         port=8080,
         log_level="info",
+        ws_ping_interval=30,
+        ws_ping_timeout=60,
+        ws_max_size=16 * 1024 * 1024,
     )
