@@ -2441,20 +2441,42 @@ function renderCommandCodeHighlight(rawText) {
 }
 
 // 自动为任意 textarea 挂载底层高亮层，不依赖 HTML 预先写好标签
+// 自动为任意 textarea 挂载独立的代码舞台与底层高亮层，确保不会盖住左侧行号
 function ensureHighlightLayer(textarea, layerId) {
   if (!textarea) return null;
-  let layer = document.getElementById(layerId);
 
+  // 1. 确保 textarea 外面有一层独立的 stage 容器，与左侧行号完全隔离
+  let stage = textarea.parentElement;
+  if (!stage || (!stage.classList.contains("editor-code-stage") && !stage.classList.contains("cmd-code-stage"))) {
+    const newStage = document.createElement("div");
+    newStage.className = "editor-code-stage";
+    newStage.style.cssText = `
+      position: relative;
+      flex: 1;
+      min-width: 0;
+      height: 100%;
+      overflow: hidden;
+    `;
+    textarea.parentNode.insertBefore(newStage, textarea);
+    newStage.appendChild(textarea);
+    stage = newStage;
+  } else {
+    stage.style.position = "relative";
+    stage.style.flex = "1";
+    stage.style.minWidth = "0";
+    stage.style.height = "100%";
+    stage.style.overflow = "hidden";
+  }
+
+  // 2. 在 stage 内部创建或获取底层高亮 <pre>
+  let layer = document.getElementById(layerId);
   if (!layer) {
-    const parent = textarea.parentElement;
-    if (!parent) return null;
-    if (getComputedStyle(parent).position === "static") {
-      parent.style.position = "relative";
-    }
     layer = document.createElement("pre");
     layer.id = layerId;
     layer.setAttribute("aria-hidden", "true");
-    parent.insertBefore(layer, textarea);
+    stage.insertBefore(layer, textarea);
+  } else if (layer.parentElement !== stage) {
+    stage.insertBefore(layer, textarea);
   }
 
   const cs = getComputedStyle(textarea);
@@ -2482,6 +2504,9 @@ function ensureHighlightLayer(textarea, layerId) {
   `;
 
   textarea.style.setProperty("position", "absolute", "important");
+  textarea.style.setProperty("inset", "0", "important");
+  textarea.style.setProperty("width", "100%", "important");
+  textarea.style.setProperty("height", "100%", "important");
   textarea.style.setProperty("background", "transparent", "important");
   textarea.style.setProperty("background-color", "transparent", "important");
   textarea.style.setProperty("z-index", "2", "important");
@@ -2491,6 +2516,7 @@ function ensureHighlightLayer(textarea, layerId) {
 
   return layer;
 }
+
 
 function updateCommandEditorView() {
   const textarea = $("#commandContent");

@@ -675,19 +675,24 @@
       overflow: hidden;
     }
 
-    #lineNumbers {
-      margin: 0;
-      padding: 10px 8px;
-      background: #131c31;
-      color: #64748b;
-      font-family: var(--font-mono);
-      font-size: 15px;
-      line-height: 1.6;
-      text-align: right;
-      user-select: none;
-      overflow: hidden;
-      min-width: 38px;
-    }
+	#lineNumbers,
+	#commandLineNumbers {
+	  margin: 0 !important;
+	  padding: 10px 10px 10px 8px !important;
+	  background: #232529 !important;
+	  color: #5a5d63 !important;
+	  border-right: 1px solid var(--border) !important;
+	  font-family: 'Cascadia Code', 'JetBrains Mono', Consolas, 'Microsoft YaHei', monospace !important;
+	  font-size: 15px;
+	  line-height: 1.5 !important;
+	  text-align: right !important;
+	  user-select: none !important;
+	  overflow: hidden !important;
+	  min-width: 40px !important;
+	  box-sizing: border-box !important;
+	  flex-shrink: 0 !important;
+	}
+
 
     #editorText, #commandContent {
       font-family: var(--font-mono);
@@ -848,21 +853,6 @@
 	  border-color: var(--accent, #3574f0);
 	}
 
-	#commandLineNumbers {
-	  margin: 0;
-	  padding: 10px 8px 10px 10px;
-	  min-width: 38px;
-	  text-align: right;
-	  user-select: none;
-	  overflow: hidden;
-	  color: #5a5d63;
-	  background: #232529;
-	  border-right: 1px solid var(--border);
-	  font-family: 'Cascadia Code', 'JetBrains Mono', Consolas, 'Microsoft YaHei', monospace;
-	  font-size: 14px;
-	  line-height: 1.5;
-	  flex-shrink: 0;
-	}
 
 	.cmd-code-stage {
 	  position: relative;
