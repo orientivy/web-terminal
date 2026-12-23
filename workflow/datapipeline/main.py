@@ -13,6 +13,11 @@ from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy import create_engine, text
 from fastapi.staticfiles import StaticFiles
+import shutil  # 新增导入，用于保存前自动备份
+
+class SaveTemplatesRequest(BaseModel):
+    default_db: Dict[str, Any]
+    templates: list
 
 app = FastAPI(title="Web DB Query Tool")
 
@@ -130,6 +135,56 @@ def get_templates():
         return {"status": "ok", "data": cfg}
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"YAML 解析失败: {str(e)}")
+class SaveConfigRequest(BaseModel):
+    yaml_content: str
+
+@app.get("/api/templates/raw")
+def get_raw_templates():
+    try:
+        with open(CONFIG_PATH, "r", encoding="utf-8") as f:
+            return {"status": "ok", "content": f.read()}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"读取失败: {str(e)}")
+
+@app.post("/api/templates/save")
+def save_raw_templates(req: SaveConfigRequest):
+    try:
+        # 1. 先校验 YAML 语法是否合法，防止写入错误格式导致崩溃
+        parsed = yaml.safe_load(req.yaml_content)
+        if not isinstance(parsed, dict) or "templates" not in parsed:
+            raise ValueError("YAML 必须包含顶层的 'templates' 列表")
+        
+        # 2. 写入文件
+        with open(CONFIG_PATH, "w", encoding="utf-8") as f:
+            f.write(req.yaml_content)
+        return {"status": "ok", "message": "模板配置保存成功"}
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"YAML 格式校验失败: {str(e)}")
+       
+@app.post("/api/templates/save")
+def save_templates(req: SaveTemplatesRequest):
+    try:
+        # 1. 保存前自动备份一份 templates.yaml.bak，防止误操作丢失
+        if os.path.exists(CONFIG_PATH):
+            shutil.copy2(CONFIG_PATH, f"{CONFIG_PATH}.bak")
+
+        # 2. 组装标准配置结构并写入 YAML
+        new_cfg = {
+            "default_db": req.default_db,
+            "templates": req.templates
+        }
+        with open(CONFIG_PATH, "w", encoding="utf-8") as f:
+            yaml.safe_dump(
+                new_cfg,
+                f,
+                allow_unicode=True,
+                sort_keys=False,
+                default_flow_style=False,
+                indent=2
+            )
+        return {"status": "ok", "message": "已成功保存到 templates.yaml"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"保存 YAML 失败: {str(e)}")
 
 
 @app.post("/api/connect")

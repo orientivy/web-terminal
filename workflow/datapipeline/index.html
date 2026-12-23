@@ -79,10 +79,16 @@
       <div class="flex flex-col gap-3 overflow-y-auto pr-1">
         <div class="flex items-center justify-between border-b border-slate-100 pb-2">
           <h2 class="font-semibold text-sm text-slate-700">查询目标与条件</h2>
-          <button onclick="reloadTemplates()" title="重新读取 templates.yaml" class="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 px-2.5 py-1 rounded-md border border-slate-300 transition flex items-center gap-1">
-            ↻ 重载查询模板
-          </button>
+          <div class="flex items-center gap-1.5">
+            <button onclick="openConfigModal()" class="text-xs bg-blue-50 hover:bg-blue-100 text-blue-700 px-2 py-1 rounded-md border border-blue-200 transition font-medium">
+              ⚙️ 管理模板
+            </button>
+            <button onclick="reloadTemplates()" title="重新读取 templates.yaml" class="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 px-2 py-1 rounded-md border border-slate-300 transition">
+              ↻ 重载
+            </button>
+          </div>
         </div>
+
 
         <!-- 模板下拉选择 -->
         <div class="text-xs">
@@ -526,6 +532,93 @@
       document.getElementById("zoom-wrapper").style.zoom = 1;
       document.getElementById("zoom-label").textContent = "100%";
     }
+    // ================= 交互功能 3：在线编辑 YAML 模板弹窗 =================
+    async function openConfigModal() {
+      const modal = document.getElementById("config-modal");
+      const editor = document.getElementById("yaml-editor");
+      const errBox = document.getElementById("yaml-error-msg");
+      errBox.classList.add("hidden");
+
+      try {
+        const res = await fetch("/api/templates/raw");
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "加载配置文件失败");
+        editor.value = data.content;
+        modal.classList.remove("hidden");
+        modal.classList.add("flex");
+      } catch (err) {
+        alert("无法打开配置: " + err.message);
+      }
+    }
+
+    function closeConfigModal() {
+      const modal = document.getElementById("config-modal");
+      modal.classList.add("hidden");
+      modal.classList.remove("flex");
+    }
+
+    async function saveConfigModal() {
+      const editor = document.getElementById("yaml-editor");
+      const errBox = document.getElementById("yaml-error-msg");
+      errBox.classList.add("hidden");
+
+      try {
+        const res = await fetch("/api/templates/save", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ yaml_content: editor.value }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "保存失败");
+
+        closeConfigModal();
+        await reloadTemplates(false); // 自动热重载下拉列表
+      } catch (err) {
+        errBox.textContent = err.message;
+        errBox.classList.remove("hidden");
+      }
+    }
+
+    function insertTemplateSnippet() {
+      const editor = document.getElementById("yaml-editor");
+      const snippet = `\n  - id: new_query_${Date.now().toString().slice(-4)}\n    name: 新建查询模板\n    description: 请填写模板说明\n    sql: >\n      SELECT *\n      FROM your_table\n      WHERE 1=1\n        /*{keyword}*/ AND name LIKE :keyword\n    params:\n      - name: keyword\n        label: 关键字\n        type: text\n        like: true\n`;
+      editor.value += snippet;
+      editor.scrollTop = editor.scrollHeight;
+    }
+
   </script>
+    <!-- ================= 模板在线配置弹窗 ================= -->
+  <div id="config-modal" class="fixed inset-0 bg-slate-900/50 hidden items-center justify-center z-50 p-4">
+    <div class="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-4xl flex flex-col max-h-[90vh]">
+      <div class="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
+        <div>
+          <h3 class="font-bold text-base text-slate-800">编辑查询模板配置 (templates.yaml)</h3>
+          <p class="text-xs text-slate-400 mt-0.5">支持直接修改 SQL 与参数定义，保存前会自动校验 YAML 语法</p>
+        </div>
+        <button onclick="closeConfigModal()" class="text-slate-400 hover:text-slate-600 text-xl font-bold px-2">&times;</button>
+      </div>
+
+      <div class="p-4 flex-1 overflow-hidden flex flex-col gap-2">
+        <textarea id="yaml-editor" spellcheck="false"
+          class="w-full h-[55vh] font-mono text-xs bg-slate-900 text-emerald-300 p-4 rounded-lg border border-slate-700 focus:outline-none focus:border-blue-500 leading-relaxed resize-none"></textarea>
+        <div id="yaml-error-msg" class="text-xs text-red-600 hidden bg-red-50 border border-red-200 px-3 py-2 rounded"></div>
+      </div>
+
+      <div class="px-5 py-3 border-t border-slate-100 bg-slate-50 rounded-b-xl flex items-center justify-between">
+        <button onclick="insertTemplateSnippet()" class="text-xs bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 px-3 py-1.5 rounded-md transition">
+          + 插入新模板示例片段
+        </button>
+        <div class="flex items-center gap-2">
+          <button onclick="closeConfigModal()" class="text-xs px-4 py-1.5 rounded-md border border-slate-300 bg-white hover:bg-slate-100 text-slate-700">
+            取消
+          </button>
+          <button onclick="saveConfigModal()" class="text-xs px-4 py-1.5 rounded-md bg-blue-600 hover:bg-blue-700 text-white font-medium shadow-sm">
+            保存并生效
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
 </body>
 </html>
