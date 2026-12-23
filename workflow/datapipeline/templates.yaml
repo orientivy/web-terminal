@@ -1,0 +1,57 @@
+# 默认数据库连接配置（可选，方便快速测试，默认自带 SQLite 内存/本地库支持）
+default_db:
+  type: sqlite          # 支持 sqlite / mysql / postgresql
+  host: 127.0.0.1
+  port: 3306
+  user: root
+  password: ""
+  database: demo.db     # SQLite 时填文件路径
+
+# 查询模板列表
+templates:
+  - id: user_orders
+    name: 用户订单明细查询
+    description: 查询指定状态或日期范围内的用户订单
+    sql: >
+      SELECT id AS 订单ID, user_name AS 用户名, product AS 商品名称,
+             amount AS 金额, status AS 状态, created_at AS 创建时间
+      FROM orders
+      WHERE 1=1
+        /*{user_name}*/ AND user_name LIKE :user_name
+        /*{status}*/ AND status = :status
+        /*{min_amount}*/ AND amount >= :min_amount
+      ORDER BY id DESC
+    params:
+      - name: user_name
+        label: 用户名 (支持模糊)
+        type: text
+        placeholder: 例如：张
+        like: true        # 标记为模糊查询，后端自动前后加 %
+      - name: status
+        label: 订单状态
+        type: select
+        options:
+          - { label: "全部", value: "" }
+          - { label: "已支付", value: "paid" }
+          - { label: "待发货", value: "pending" }
+          - { label: "已取消", value: "cancelled" }
+      - name: min_amount
+        label: 最低金额
+        type: number
+        placeholder: "0"
+
+  - id: system_logs
+    name: 系统操作日志查询
+    description: 查看后台接口访问记录
+    sql: >
+      SELECT id AS 日志ID, module AS 模块, action AS 操作,
+             operator AS 操作人, ip AS IP地址, log_time AS 记录时间
+      FROM sys_logs
+      WHERE 1=1
+        /*{module}*/ AND module = :module
+      ORDER BY id DESC
+    params:
+      - name: module
+        label: 所属模块
+        type: text
+        placeholder: 例如：认证中心
