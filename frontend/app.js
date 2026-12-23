@@ -185,10 +185,19 @@ function reportError(error) {
 
 function closeDialog(id) {
   const dialog = document.getElementById(id);
-  if (dialog && dialog.open) {
-    dialog.close();
+  if (dialog) {
+    dialog.classList.remove("dialog-fullscreen");
+    const fsBtn = dialog.querySelector("[id$='FullscreenBtn']");
+    if (fsBtn) {
+      fsBtn.textContent = "□ 全屏";
+      fsBtn.title = "全屏显示";
+    }
+    if (dialog.open) {
+      dialog.close();
+    }
   }
 }
+
 
 function showDialog(dialog) {
   if (dialog && !dialog.open) {
@@ -3652,6 +3661,47 @@ bindDialogFullscreen("fileEditorDialog", "fileEditorFullscreenBtn", () => {
   updateFileEditorView();
   $("#fileContentText")?.focus();
 });
+if ($("#copyFileContentButton")) {
+  $("#copyFileContentButton").addEventListener("click", async () => {
+    const content = $("#fileContentText")?.value ?? "";
+    if (!content) {
+      setStatus("当前文件内容为空，无需复制");
+      return;
+    }
+
+    const btn = $("#copyFileContentButton");
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(content);
+      } else {
+        // 兼容非 HTTPS 环境的剪贴板回退方案
+        const temp = document.createElement("textarea");
+        temp.value = content;
+        temp.style.position = "fixed";
+        temp.style.opacity = "0";
+        document.body.appendChild(temp);
+        temp.select();
+        document.execCommand("copy");
+        document.body.removeChild(temp);
+      }
+
+      const originalText = btn.textContent;
+      btn.textContent = "✅ 已复制";
+      btn.style.color = "#85c46c";
+      if ($("#fileEditorStatus")) {
+        $("#fileEditorStatus").textContent = `✅ 已复制全部内容到剪贴板（共 ${content.length} 字符）`;
+      }
+      setStatus("已复制文件内容到剪贴板");
+
+      setTimeout(() => {
+        btn.textContent = originalText;
+        btn.style.color = "";
+      }, 1800);
+    } catch (error) {
+      reportError(new Error(`复制失败：${error.message}`));
+    }
+  });
+}
 
 start();
 

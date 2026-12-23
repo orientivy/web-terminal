@@ -1049,7 +1049,7 @@
 	  background: transparent !important;
 	}
 	/* 弹窗一键全屏模式 */
-	dialog.dialog-fullscreen {
+	dialog[open].dialog-fullscreen {
 	  width: 99vw !important;
 	  max-width: 99vw !important;
 	  height: 98vh !important;
@@ -1066,6 +1066,7 @@
 	  flex-direction: column !important;
 	  overflow: hidden !important;
 	}
+
 
 	/* 多行命令编辑器全屏时，编辑框自动撑满剩余高度 */
 	#editorDialog.dialog-fullscreen .editor-box {
@@ -1160,6 +1161,28 @@
 	#fileHighlightLayer::-webkit-scrollbar-corner {
 	  background: transparent !important;
 	  border: none !important;
+	}
+	/* 本地文件编辑器：地址栏与搜索框深色 Darcula 配色 */
+	#filePathInput,
+	#fbSearchInput {
+	  background-color: #1e1f22 !important;
+	  color: #dfe1e5 !important;
+	  border: 1px solid var(--border, #393b40) !important;
+	  border-radius: 6px !important;
+	  padding: 6px 10px !important;
+	  outline: none !important;
+	  transition: border-color 0.15s ease;
+	}
+
+	#filePathInput::placeholder,
+	#fbSearchInput::placeholder {
+	  color: #6f737a !important;
+	}
+
+	#filePathInput:focus,
+	#fbSearchInput:focus {
+	  border-color: #548af7 !important;
+	  box-shadow: 0 0 0 2px rgba(84, 138, 247, 0.2) !important;
 	}
 
 
@@ -1305,11 +1328,12 @@
           <button id="fileFontResetBtn" type="button" class="btn small" title="恢复默认字号 14px" style="padding: 2px 6px; min-width: 44px; font-variant-numeric: tabular-nums;">14px</button>
           <button id="fileFontIncreaseBtn" type="button" class="btn small" title="放大字体 (Ctrl + 滚轮向上)" style="padding: 2px 7px;">A+</button>
         </div>
+		<button id="copyFileContentButton" type="button" class="btn small" style="white-space: nowrap;" title="复制当前文件全部内容">📋 复制</button>
         <button id="fileEditorFullscreenBtn" type="button" class="btn small" title="全屏 / 还原">□ 全屏</button>
         <button class="btn small" data-close="fileEditorDialog">关闭</button>
-
       </div>
     </div>
+
 
     <div class="dialog-body">
       <div style="display: flex; gap: 10px; height: 470px; min-height: 300px;">
