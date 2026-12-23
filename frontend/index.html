@@ -1034,6 +1034,133 @@
 	  text-align: center;
 	  flex-shrink: 0;
 	}
+	#commandHighlightLayer::-webkit-scrollbar,
+	#editorHighlightLayer::-webkit-scrollbar,
+	#fileHighlightLayer::-webkit-scrollbar {
+	  background: transparent !important;
+	}
+
+	#commandHighlightLayer::-webkit-scrollbar-thumb,
+	#editorHighlightLayer::-webkit-scrollbar-thumb,
+	#fileHighlightLayer::-webkit-scrollbar-thumb,
+	#commandHighlightLayer::-webkit-scrollbar-corner,
+	#editorHighlightLayer::-webkit-scrollbar-corner,
+	#fileHighlightLayer::-webkit-scrollbar-corner {
+	  background: transparent !important;
+	}
+	/* 弹窗一键全屏模式 */
+	dialog.dialog-fullscreen {
+	  width: 99vw !important;
+	  max-width: 99vw !important;
+	  height: 98vh !important;
+	  max-height: 98vh !important;
+	  margin: auto !important;
+	  display: flex !important;
+	  flex-direction: column !important;
+	}
+
+	dialog.dialog-fullscreen .dialog-body {
+	  flex: 1 !important;
+	  min-height: 0 !important;
+	  display: flex !important;
+	  flex-direction: column !important;
+	  overflow: hidden !important;
+	}
+
+	/* 多行命令编辑器全屏时，编辑框自动撑满剩余高度 */
+	#editorDialog.dialog-fullscreen .editor-box {
+	  flex: 1 !important;
+	  height: auto !important;
+	  min-height: 150px !important;
+	}
+
+	/* 本地文件编辑器全屏时，双栏主体自动撑满剩余高度 */
+	#fileEditorDialog.dialog-fullscreen .dialog-body > div {
+	  flex: 1 !important;
+	  height: auto !important;
+	  min-height: 0 !important;
+	}
+	/* 全局统一深色 Darcula 滚动条配色（消除刺眼的白色滚动条与右下角白方块） */
+	#editorText,
+	#commandContent,
+	#fileContentText,
+	#fileBrowserTree,
+	#helpCommandList,
+	#sidebarTree,
+	dialog {
+	  scrollbar-width: thin;
+	  scrollbar-color: #43454a #1e1f22;
+	}
+
+	#editorText::-webkit-scrollbar,
+	#commandContent::-webkit-scrollbar,
+	#fileContentText::-webkit-scrollbar,
+	#fileBrowserTree::-webkit-scrollbar,
+	#helpCommandList::-webkit-scrollbar,
+	#sidebarTree::-webkit-scrollbar,
+	dialog::-webkit-scrollbar {
+	  width: 10px;
+	  height: 10px;
+	  background: #1e1f22;
+	}
+
+	#editorText::-webkit-scrollbar-track,
+	#commandContent::-webkit-scrollbar-track,
+	#fileContentText::-webkit-scrollbar-track,
+	#fileBrowserTree::-webkit-scrollbar-track,
+	#helpCommandList::-webkit-scrollbar-track,
+	#sidebarTree::-webkit-scrollbar-track,
+	dialog::-webkit-scrollbar-track {
+	  background: #1e1f22;
+	}
+
+	#editorText::-webkit-scrollbar-thumb,
+	#commandContent::-webkit-scrollbar-thumb,
+	#fileContentText::-webkit-scrollbar-thumb,
+	#fileBrowserTree::-webkit-scrollbar-thumb,
+	#helpCommandList::-webkit-scrollbar-thumb,
+	#sidebarTree::-webkit-scrollbar-thumb,
+	dialog::-webkit-scrollbar-thumb {
+	  background: #3c3f44;
+	  border-radius: 5px;
+	  border: 2px solid #1e1f22;
+	}
+
+	#editorText::-webkit-scrollbar-thumb:hover,
+	#commandContent::-webkit-scrollbar-thumb:hover,
+	#fileContentText::-webkit-scrollbar-thumb:hover,
+	#fileBrowserTree::-webkit-scrollbar-thumb:hover,
+	#helpCommandList::-webkit-scrollbar-thumb:hover,
+	#sidebarTree::-webkit-scrollbar-thumb:hover,
+	dialog::-webkit-scrollbar-thumb:hover {
+	  background: #555960;
+	}
+
+	/* 消除横纵滚动条交汇处的白色右下角方块 */
+	#editorText::-webkit-scrollbar-corner,
+	#commandContent::-webkit-scrollbar-corner,
+	#fileContentText::-webkit-scrollbar-corner,
+	#fileBrowserTree::-webkit-scrollbar-corner,
+	dialog::-webkit-scrollbar-corner {
+	  background: #1e1f22;
+	}
+
+	/* 保持底层代码高亮层滚动条完全透明不可见（仅保留占位尺寸） */
+	#commandHighlightLayer::-webkit-scrollbar,
+	#editorHighlightLayer::-webkit-scrollbar,
+	#fileHighlightLayer::-webkit-scrollbar,
+	#commandHighlightLayer::-webkit-scrollbar-track,
+	#editorHighlightLayer::-webkit-scrollbar-track,
+	#fileHighlightLayer::-webkit-scrollbar-track,
+	#commandHighlightLayer::-webkit-scrollbar-thumb,
+	#editorHighlightLayer::-webkit-scrollbar-thumb,
+	#fileHighlightLayer::-webkit-scrollbar-thumb,
+	#commandHighlightLayer::-webkit-scrollbar-corner,
+	#editorHighlightLayer::-webkit-scrollbar-corner,
+	#fileHighlightLayer::-webkit-scrollbar-corner {
+	  background: transparent !important;
+	  border: none !important;
+	}
 
 
   </style>
@@ -1076,7 +1203,6 @@
     <aside id="xshellSidebar" class="xshell-sidebar">
       <div class="sidebar-header">
         <div class="sidebar-title-row">
-          <span>快捷命令集</span>
           <div class="sidebar-actions">
             <button id="sidebarAddGroupBtn" class="icon-btn" title="新建分组">📁+</button>
             <button id="sidebarAddCmdBtn" class="icon-btn" title="新建快捷命令">⚡+</button>
@@ -1143,12 +1269,14 @@
     <div class="dialog-header">
       <h2>多行命令编辑器</h2>
       <div style="display: flex; align-items: center; gap: 8px; flex-shrink: 0;">
-        <div class="editor-font-controls" style="display: inline-flex; align-items: center; gap: 2px; border: 1px solid var(--border); border-radius: 6px; padding: 2px; background: var(--panel-dark);">
+		<div class="editor-font-controls" style="display: inline-flex; align-items: center; gap: 2px; border: 1px solid var(--border); border-radius: 6px; padding: 2px; background: var(--panel-dark);">
           <button id="editorFontDecreaseBtn" type="button" class="btn small" title="缩小编辑器字体 (Ctrl + 滚轮向下)" style="padding: 2px 7px;">A-</button>
           <button id="editorFontResetBtn" type="button" class="btn small" title="恢复默认字号 15px" style="padding: 2px 6px; min-width: 44px; font-variant-numeric: tabular-nums;">15px</button>
           <button id="editorFontIncreaseBtn" type="button" class="btn small" title="放大编辑器字体 (Ctrl + 滚轮向上)" style="padding: 2px 7px;">A+</button>
         </div>
+        <button id="editorFullscreenBtn" type="button" class="btn small" title="全屏 / 还原">□ 全屏</button>
         <button class="btn small" data-close="editorDialog">关闭</button>
+
       </div>
     </div>
     <div class="dialog-body">
@@ -1177,7 +1305,9 @@
           <button id="fileFontResetBtn" type="button" class="btn small" title="恢复默认字号 14px" style="padding: 2px 6px; min-width: 44px; font-variant-numeric: tabular-nums;">14px</button>
           <button id="fileFontIncreaseBtn" type="button" class="btn small" title="放大字体 (Ctrl + 滚轮向上)" style="padding: 2px 7px;">A+</button>
         </div>
+        <button id="fileEditorFullscreenBtn" type="button" class="btn small" title="全屏 / 还原">□ 全屏</button>
         <button class="btn small" data-close="fileEditorDialog">关闭</button>
+
       </div>
     </div>
 
@@ -1220,13 +1350,14 @@
     </div>
 
 
-    <div class="dialog-footer" style="justify-content: space-between;">
-      <span id="fileEditorStatus" class="hint">提示：按 Ctrl + S 保存修改</span>
-      <div style="display: flex; gap: 8px;">
-        <button id="runFileInTermButton" type="button" class="btn">⚡ 在终端运行</button>
-        <button id="saveFileButton" type="button" class="btn primary">💾 保存文件 (Ctrl+S)</button>
+    <div class="dialog-footer" style="justify-content: space-between; align-items: center; gap: 12px;">
+      <span id="fileEditorStatus" class="hint" style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">提示：按 Ctrl + S 保存修改</span>
+      <div style="display: flex; gap: 8px; flex-shrink: 0;">
+        <button id="runFileInTermButton" type="button" class="btn" style="white-space: nowrap;">⚡ 在终端运行</button>
+        <button id="saveFileButton" type="button" class="btn primary" style="white-space: nowrap;" title="快捷键：Ctrl + S">💾 保存文件</button>
       </div>
     </div>
+
   </dialog>
 
 

@@ -2189,6 +2189,7 @@ let editorFontSize = (() => {
     : EDITOR_DEFAULT_FONT_SIZE;
 })();
 
+// 第 1344 行附近：修改 applyEditorFontSize
 function applyEditorFontSize(nextSize) {
   const clamped = Math.max(EDITOR_MIN_FONT_SIZE, Math.min(EDITOR_MAX_FONT_SIZE, Math.round(nextSize)));
   editorFontSize = clamped;
@@ -2199,15 +2200,17 @@ function applyEditorFontSize(nextSize) {
     resetBtn.textContent = `${clamped}px`;
   }
 
+  const sharedFont = "'Cascadia Code', Consolas, 'Microsoft YaHei', monospace";
   const targets = [$("#lineNumbers"), $("#editorHighlightLayer"), $("#editorText")];
   for (const el of targets) {
     if (!el) continue;
-    el.style.fontFamily = TERMINAL_FONT_FAMILY;
-    el.style.fontSize = `${clamped}px`;
-    el.style.lineHeight = "1.5";
+    el.style.setProperty("font-family", sharedFont, "important");
+    el.style.setProperty("font-size", `${clamped}px`, "important");
+    el.style.setProperty("line-height", "1.5", "important");
   }
   updateLineNumbers();
 }
+
 
 
 function updateLineNumbers() {
@@ -2235,13 +2238,24 @@ function openEditor() {
   if (editorGroup) {
     fillGroupSelect(editorGroup, editorGroup.value || null);
   }
+
+  // 每次新打开多行编辑器时清空上次残留内容，保持空白编辑区
+  const editorText = $("#editorText");
+  if (editorText) {
+    editorText.value = "";
+    editorText.scrollTop = 0;
+    editorText.scrollLeft = 0;
+  }
+
   showDialog($("#editorDialog"));
   applyEditorFontSize(editorFontSize);
   updateLineNumbers();
-  if ($("#editorText")) {
-    $("#editorText").focus();
+
+  if (editorText) {
+    editorText.focus();
   }
 }
+
 
 
 if ($("#editorFontDecreaseBtn")) {
@@ -2367,18 +2381,20 @@ function escapeHtmlForEditor(str) {
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;");
 }
+// 严禁在叠加层使用 font-weight: bold/700，否则部分等宽字体加粗后宽度变大，导致光标向右错位
 const HL_INLINE_STYLES = {
   comment: "color:#7a7e85;font-style:italic;",
   url: "color:#56a8f5;text-decoration:underline;",
   path: "color:#2aacb8;",
   str: "color:#6aab73;",
-  err: "color:#f75464;font-weight:700;",
-  warn: "color:#e5c07b;font-weight:700;",
-  ok: "color:#85c46c;font-weight:700;",
-  kw: "color:#c77dbb;font-weight:600;",
+  err: "color:#f75464;",
+  warn: "color:#e5c07b;",
+  ok: "color:#85c46c;",
+  kw: "color:#c77dbb;",
   flag: "color:#70aeff;",
   num: "color:#42c3d4;",
 };
+
 
 function renderCommandCodeHighlight(rawText) {
   if (!rawText) return "";
@@ -2440,12 +2456,9 @@ function renderCommandCodeHighlight(rawText) {
   return result;
 }
 
-// 自动为任意 textarea 挂载底层高亮层，不依赖 HTML 预先写好标签
-// 自动为任意 textarea 挂载独立的代码舞台与底层高亮层，确保不会盖住左侧行号
 function ensureHighlightLayer(textarea, layerId) {
   if (!textarea) return null;
 
-  // 1. 确保 textarea 外面有一层独立的 stage 容器，与左侧行号完全隔离
   let stage = textarea.parentElement;
   if (!stage || (!stage.classList.contains("editor-code-stage") && !stage.classList.contains("cmd-code-stage"))) {
     const newStage = document.createElement("div");
@@ -2468,7 +2481,6 @@ function ensureHighlightLayer(textarea, layerId) {
     stage.style.overflow = "hidden";
   }
 
-  // 2. 在 stage 内部创建或获取底层高亮 <pre>
   let layer = document.getElementById(layerId);
   if (!layer) {
     layer = document.createElement("pre");
@@ -2480,39 +2492,63 @@ function ensureHighlightLayer(textarea, layerId) {
   }
 
   const cs = getComputedStyle(textarea);
-  layer.style.cssText = `
-    position: absolute !important;
-    inset: 0 !important;
-    margin: 0 !important;
-    padding: ${cs.padding} !important;
-    border: ${cs.borderWidth} solid transparent !important;
-    font-family: ${cs.fontFamily} !important;
-    font-size: ${cs.fontSize} !important;
-    line-height: ${cs.lineHeight} !important;
-    letter-spacing: ${cs.letterSpacing} !important;
-    tab-size: 4 !important;
-    white-space: pre !important;
-    overflow: hidden !important;
-    pointer-events: none !important;
-    color: #bcbec4 !important;
-    background: transparent !important;
-    box-sizing: border-box !important;
-    z-index: 1 !important;
-    display: block !important;
-    visibility: visible !important;
-    opacity: 1 !important;
-  `;
+  const sharedFont = "'Cascadia Code', Consolas, 'Microsoft YaHei', monospace";
 
+  // 顶层与底层都使用 overflow: scroll，保证底部横向滚动条占位高度完全相同，滑到底部绝不错行
   textarea.style.setProperty("position", "absolute", "important");
   textarea.style.setProperty("inset", "0", "important");
+  textarea.style.setProperty("margin", "0", "important");
+  textarea.style.setProperty("padding", "10px 12px", "important");
+  textarea.style.setProperty("border", "none", "important");
   textarea.style.setProperty("width", "100%", "important");
   textarea.style.setProperty("height", "100%", "important");
+  textarea.style.setProperty("box-sizing", "border-box", "important");
+  textarea.style.setProperty("font-family", sharedFont, "important");
+  textarea.style.setProperty("font-size", cs.fontSize, "important");
+  textarea.style.setProperty("font-weight", "400", "important");
+  textarea.style.setProperty("line-height", "1.5", "important");
+  textarea.style.setProperty("letter-spacing", "0px", "important");
+  textarea.style.setProperty("word-spacing", "0px", "important");
+  textarea.style.setProperty("font-variant-ligatures", "none", "important");
+  textarea.style.setProperty("tab-size", "4", "important");
+  textarea.style.setProperty("white-space", "pre", "important");
+  textarea.style.setProperty("overflow", "scroll", "important");
   textarea.style.setProperty("background", "transparent", "important");
   textarea.style.setProperty("background-color", "transparent", "important");
   textarea.style.setProperty("z-index", "2", "important");
   textarea.style.setProperty("caret-color", "#ffffff", "important");
   textarea.style.setProperty("color", "transparent", "important");
   textarea.style.setProperty("-webkit-text-fill-color", "transparent", "important");
+
+  layer.style.cssText = `
+    position: absolute !important;
+    inset: 0 !important;
+    margin: 0 !important;
+    padding: 10px 12px !important;
+    border: none !important;
+    width: 100% !important;
+    height: 100% !important;
+    box-sizing: border-box !important;
+    font-family: ${sharedFont} !important;
+    font-size: ${cs.fontSize} !important;
+    font-weight: 400 !important;
+    line-height: 1.5 !important;
+    letter-spacing: 0px !important;
+    word-spacing: 0px !important;
+    font-variant-ligatures: none !important;
+    tab-size: 4 !important;
+    white-space: pre !important;
+    overflow: scroll !important;
+    scrollbar-color: transparent transparent !important;
+    pointer-events: none !important;
+    color: #bcbec4 !important;
+    background: transparent !important;
+    z-index: 1 !important;
+    display: block !important;
+    visibility: visible !important;
+    opacity: 1 !important;
+  `;
+
 
   return layer;
 }
@@ -3229,6 +3265,7 @@ function updateFileEditorView() {
   }
 }
 
+// 第 1940 行附近：修改 applyFileEditorFontSize
 function applyFileEditorFontSize(nextSize) {
   const clamped = Math.max(
     FILE_EDITOR_MIN_FONT_SIZE,
@@ -3242,10 +3279,11 @@ function applyFileEditorFontSize(nextSize) {
     resetBtn.textContent = `${clamped}px`;
   }
 
+  const sharedFont = "'Cascadia Code', Consolas, 'Microsoft YaHei', monospace";
   const targets = [$("#fileLineNumbers"), $("#fileHighlightLayer"), $("#fileContentText")];
   for (const el of targets) {
     if (!el) continue;
-    el.style.setProperty("font-family", TERMINAL_FONT_FAMILY, "important");
+    el.style.setProperty("font-family", sharedFont, "important");
     el.style.setProperty("font-size", `${clamped}px`, "important");
     el.style.setProperty("line-height", "1.5", "important");
   }
@@ -3589,6 +3627,31 @@ if ($("#fileContentText")) {
     }
   });
 }
+// 弹窗一键全屏切换工具
+function bindDialogFullscreen(dialogId, btnId, onToggle = null) {
+  const dialog = document.getElementById(dialogId);
+  const btn = document.getElementById(btnId);
+  if (!dialog || !btn) return;
+
+  btn.addEventListener("click", () => {
+    const isFull = dialog.classList.toggle("dialog-fullscreen");
+    btn.textContent = isFull ? "❐ 还原" : "□ 全屏";
+    btn.title = isFull ? "还原窗口大小" : "全屏显示";
+    if (typeof onToggle === "function") {
+      requestAnimationFrame(onToggle);
+    }
+  });
+}
+
+bindDialogFullscreen("editorDialog", "editorFullscreenBtn", () => {
+  updateLineNumbers();
+  $("#editorText")?.focus();
+});
+
+bindDialogFullscreen("fileEditorDialog", "fileEditorFullscreenBtn", () => {
+  updateFileEditorView();
+  $("#fileContentText")?.focus();
+});
 
 start();
 
