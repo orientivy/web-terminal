@@ -172,7 +172,11 @@ def execute_query(req: QueryRequest):
         with current_engine.connect() as conn:
             # 导出 Excel 模式：查询全量符合条件的数据
             if req.export_excel:
-                df = pd.read_sql(text(sql_str), conn, params=bind_params)
+                result = conn.execute(text(sql_str), bind_params)
+                columns = list(result.keys())
+                rows = result.fetchall()
+                df = pd.DataFrame(rows, columns=columns)
+
                 output = io.BytesIO()
                 with pd.ExcelWriter(output, engine="openpyxl") as writer:
                     df.to_excel(writer, index=False, sheet_name="查询结果")
@@ -183,6 +187,7 @@ def execute_query(req: QueryRequest):
                     media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     headers=headers,
                 )
+
 
             # 分页查询模式
             count_sql = f"SELECT COUNT(*) FROM ({sql_str}) AS sub_cnt"

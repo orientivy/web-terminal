@@ -444,10 +444,24 @@
         }
         const blob = await res.blob();
         const url = window.URL.createObjectURL(blob);
-        const url = window.URL.createObjectURL(blob);
         const a = document.createElement("a");
         a.href = url;
-        a.download = `查询结果_${document.getElementById("template-select").value}.xlsx`;
+
+        // 1. 获取当前选中的模板名称（也可以改成 template-select.value 获取模板ID）
+        const selectEl = document.getElementById("template-select");
+        const tableName = selectEl.options[selectEl.selectedIndex].text.trim();
+
+        // 2. 生成 yyyymmddhhmmss 格式时间戳
+        const now = new Date();
+        const pad = (n) => String(n).padStart(2, "0");
+        const timestamp =
+          `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_` +
+          `${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+
+        // 3. 拼接文件名并触发下载（示例：用户订单明细查询_20261223_231930.xlsx）
+        a.download = `${tableName}_${timestamp}.xlsx`;
+
+
         document.body.appendChild(a);
         a.click();
         a.remove();
